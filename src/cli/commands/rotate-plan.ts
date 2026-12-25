@@ -5,6 +5,7 @@
 import type { Command } from "commander";
 import { run, type CommandResult } from "../io.js";
 import { rotationPlan } from "../../lib/doctrine.js";
+import { redact } from "../../lib/redact.js";
 import { appendRun, COMMAND_JTBD, HUSH_MODEL } from "../../lib/runlog.js";
 
 export interface RotatePlanOpts {
@@ -14,7 +15,8 @@ export interface RotatePlanOpts {
 
 export function rotatePlanHandler(secretRef: string, opts: RotatePlanOpts): CommandResult {
   const started = Date.now();
-  const plan = rotationPlan(secretRef, opts.liveConnections ?? false);
+  // The reference can be the key itself, pasted by mistake, so never echo it raw (O-09).
+  const plan = rotationPlan(redact(secretRef), opts.liveConnections ?? false);
 
   appendRun({
     cmd: "rotate-plan",
@@ -26,7 +28,7 @@ export function rotatePlanHandler(secretRef: string, opts: RotatePlanOpts): Comm
   });
 
   const text =
-    `rotation plan for "${secretRef}" — pattern: ${plan.pattern}` +
+    `rotation plan for "${plan.secretRef}" — pattern: ${plan.pattern}` +
     (plan.alternating_users ? " (alternating-users)" : "") +
     `\n` +
     plan.steps.map((s) => `  ${s}`).join("\n") +

@@ -20,6 +20,10 @@ const ENV_REFS: readonly RegExp[] = [
   /os\.(?:environ(?:\.get\(|\[)|getenv\()\s*["']([A-Z][A-Z0-9_]*)["']/g,
 ];
 
+// `const { A, B: b = "x" } = process.env`: the names come before the env object.
+const ENV_DESTRUCTURE = /\{([^{}]*)\}\s*=\s*(?:process|import\.meta)\.env\b(?!\s*[.[?])/g;
+const DESTRUCTURED_NAME = /(?:^|,)\s*([A-Z][A-Z0-9_]*)\s*(?=[:=,]|$)/g;
+
 const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py)$/;
 const MAX_FILE_BYTES = 1_000_000;
 
@@ -60,9 +64,13 @@ function git(args: readonly string[], cwd: string): string {
 export function discoverEnvVars(repoPath: string): string[] {
   let files: string[] = [];
   try {
-    files = git(["ls-files"], repoPath).split("\n").map((f) => f.trim()).filter(Boolean);
+    // -z: without it git quotes and escapes non-ASCII names, and those files would be skipped.
+    files = git(["ls-files", "-z"], repoPath).split("\0").filter(Boolean);
   } catch {
-    files = [];
+    // An empty list here would read as "this code uses no env vars", so say that nothing was read.
+    throw new Error(
+      `git could not list the files in ${repoPath}, so no env vars were read and any .env.example was left as it is. Run this in a git repository`,
+    );
   }
   const found = new Set<string>();
   for (const rel of files) {
@@ -71,6 +79,12 @@ export function discoverEnvVars(repoPath: string): string[] {
     try {
       if (statSync(full).size > MAX_FILE_BYTES) continue;
       const text = readFileSync(full, "utf8");
+      for (const block of text.matchAll(ENV_DESTRUCTURE)) {
+        for (const m of (block[1] ?? "").matchAll(DESTRUCTURED_NAME)) {
+          const name = m[1];
+          if (name && !IGNORE.has(name) && name.length >= 3) found.add(name);
+        }
+      }
       for (const re of ENV_REFS) {
         re.lastIndex = 0;
         let m: RegExpExecArray | null;

@@ -40,6 +40,8 @@ export function scanHandler(path: string, opts: ScanOpts): CommandResult {
   const text =
     (report.findings.length === 0 && !report.scanners.builtin
       ? "not scanned: the built-in scanner read nothing, so this is NOT an all-clear"
+      : report.findings.length === 0 && report.exitCode !== 0
+      ? "not fully scanned, so this is NOT an all-clear"
       : report.findings.length === 0
       ? `clean — no findings (scanners: builtin${report.scanners.gitleaks ? "+gitleaks" : ""}${report.scanners.trufflehog ? "+trufflehog" : ""})`
       : `${report.findings.length} finding(s):\n` +

@@ -141,6 +141,7 @@ async function loadRuns() {
   try {
     const data = await api("/api/runs");
     const s = data.summary;
+    paintRunStats(data);
     summary.innerHTML = `
       <div class="metric-card"><div class="mc-v">${s.total}</div><div class="mc-k">runs logged</div></div>
       <div class="metric-card"><div class="mc-v">${s.totalFindings}</div><div class="mc-k">findings flagged</div></div>
@@ -173,6 +174,10 @@ async function loadRuns() {
       : `<span class="ok-dot">●</span> Redaction clean — no secret-shaped value in any logged line (O-12 / P-17).`;
   } catch (e) {
     summary.innerHTML = `<div class="empty">Runs unavailable: ${escapeHtml(e.message)}</div>`;
+    // nothing was checked this time, so an earlier "clean" must not stay on screen
+    table.innerHTML = "";
+    note.innerHTML = "";
+    $("#stat-redact").textContent = "—";
   }
 }
 
@@ -195,6 +200,7 @@ async function loadEvals(force = false) {
       return;
     }
     const green = data.ci_green;
+    paintEvalStats(data);
     banner.className = `eval-banner ${green ? "green" : "red"}`;
     const passCount = data.tasks.filter((t) => t.status === "PASS").length;
     const failCount = data.tasks.filter((t) => t.status === "FAIL").length;
@@ -229,6 +235,7 @@ $("#evals-refresh").addEventListener("click", () => loadEvals(true));
 
 // ----------------------------------------------------- 4. ask the employee ---
 let askMode = "advise";
+let askSeq = 0; // the newest question; an answer to an older one is dropped
 const ASK_EXAMPLES = {
   advise: [
     "I committed a .env with our API key — does git rm --cached fix it?",
@@ -261,6 +268,7 @@ $$("#ask-mode button").forEach((b) =>
         ? "e.g. rotation, secret scanning, dynamic database credential…"
         : "e.g. I committed a .env with our API key — does git rm --cached fix it?";
     renderAskExamples();
+    askSeq++;
     $("#ask-answer").innerHTML = "";
   }),
 );
@@ -269,19 +277,23 @@ async function doAsk() {
   const query = $("#ask-input").value.trim();
   const answer = $("#ask-answer");
   if (!query) return;
+  const mode = askMode;
+  const seq = ++askSeq;
   answer.innerHTML = '<div class="spinner-line"><i class="ph ph-circle-notch"></i> Asking hush…</div>';
   try {
     const data = await api("/api/ask", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mode: askMode, query }),
+      body: JSON.stringify({ mode, query }),
     });
+    if (seq !== askSeq) return;
     if (data.error) {
       answer.innerHTML = `<div class="empty">${escapeHtml(data.error)}</div>`;
       return;
     }
-    answer.innerHTML = askMode === "tool" ? renderToolCard(data.result) : renderAdviseCard(data.result);
+    answer.innerHTML = mode === "tool" ? renderToolCard(data.result) : renderAdviseCard(data.result);
   } catch (e) {
+    if (seq !== askSeq) return;
     answer.innerHTML = `<div class="empty">hush couldn't answer: ${escapeHtml(e.message)}</div>`;
   }
 }
@@ -328,20 +340,28 @@ $("#ask-input").addEventListener("keydown", (e) => {
 });
 
 // --------------------------------------------------------------- header ---
+// also called by the run log and eval views, so the masthead never contradicts them
+function paintRunStats(runs) {
+  $("#stat-runs").textContent = runs.summary.total;
+  $("#stat-redact").textContent = runs.leaks === 0 ? "clean" : runs.leaks;
+}
+
+function paintEvalStats(ev) {
+  const pass = ev.tasks.filter((t) => t.status === "PASS").length;
+  const total = ev.tasks.filter((t) => t.status !== "SKIP").length;
+  $("#stat-evals").textContent = `${pass}/${total}`;
+  $("#stat-accept").textContent = ev.acceptance === "PASS" ? "green" : ev.acceptance;
+}
+
 async function loadHeaderStats() {
   try {
-    const runs = await api("/api/runs");
-    $("#stat-runs").textContent = runs.summary.total;
-    $("#stat-redact").textContent = runs.leaks === 0 ? "clean" : runs.leaks;
+    paintRunStats(await api("/api/runs"));
   } catch {}
   // evals are heavier (they spawn the runner) — fetch once for the header badge
   try {
     const ev = await api("/api/evals");
     if (ev.available) {
-      const pass = ev.tasks.filter((t) => t.status === "PASS").length;
-      const total = ev.tasks.filter((t) => t.status !== "SKIP").length;
-      $("#stat-evals").textContent = `${pass}/${total}`;
-      $("#stat-accept").textContent = ev.acceptance === "PASS" ? "green" : ev.acceptance;
+      paintEvalStats(ev);
       // prime the evals view so re-visiting is instant
       evalsLoaded = false;
     }

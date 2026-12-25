@@ -51,13 +51,13 @@ export function scanRepo(req: ScanRequest): ScanReport {
   }
 
   // 1) Built-in scanner — always (offline, no binary needed).
-  const builtin = builtinScan(req.path, { history: req.history });
+  const builtin = builtinScan(req.path, { history: req.history, staged: req.staged });
   findings.push(...builtin.findings);
   // If the path exists but is not a git repo, the tracked-files scan saw nothing
   // — say so, so a clean result isn't mistaken for "scanned and safe".
   if (!builtin.scanned_working_tree) {
     notes.push(
-      `${req.path} is not a git repository — built-in scan inspects git-tracked files, so 0 findings here does NOT mean clean. Run \`git init\` or point at a repo.`,
+      `${req.path} is not a git repository, or git could not list its files — built-in scan inspects git-tracked files, so 0 findings here does NOT mean clean. Run \`git init\` or point at a repo.`,
     );
   } else if (builtin.scanned_untracked_count > 0) {
     // Transparency: the built-in scan also covered untracked-not-ignored files
@@ -72,6 +72,17 @@ export function scanRepo(req: ScanRequest): ScanReport {
   const gl = gitleaksScan(req.path, req.staged ? "protect" : "detect");
   findings.push(...gl.findings);
   if (gl.note) notes.push(gl.note);
+
+  // A history scan that was asked for and failed (git log over the buffer, a damaged object) is not a clean
+  // history, unless gitleaks detect read it.
+  const historyMissed =
+    req.history === true &&
+    builtin.is_git_repo &&
+    !builtin.scanned_history &&
+    (req.staged === true || !gl.available || gl.note !== undefined);
+  if (historyMissed) {
+    notes.push("git history could not be read, so it was not scanned (this is NOT an all-clear)");
+  }
 
   // 3) trufflehog --only-verified (opt-in via --verify).
   let thAvailable = false;
@@ -97,7 +108,7 @@ export function scanRepo(req: ScanRequest): ScanReport {
 
   return {
     findings: merged,
-    exitCode: merged.length > 0 ? 1 : 0,
+    exitCode: merged.length > 0 ? 1 : historyMissed ? 2 : 0,
     scanners: {
       builtin: builtin.scanned_working_tree,
       gitleaks: gl.available,

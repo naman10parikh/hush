@@ -144,7 +144,11 @@ export function redactValue(value: unknown): unknown {
   if (value !== null && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
-      out[redact(k)] = redactValue(v);
+      // A path or a handle is checked one segment at a time: joined by "/", ordinary names add up to high entropy.
+      out[redact(k)] =
+        (k === "file" || k === "handle") && typeof v === "string"
+          ? v.split("/").map(redact).join("/")
+          : redactValue(v);
     }
     return out;
   }

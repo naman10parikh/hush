@@ -116,15 +116,18 @@ function scanText(
   return found;
 }
 
-/** List git-tracked files in the working tree (respects .gitignore by construction). */
-function trackedFiles(cwd: string): string[] {
+/**
+ * List git-tracked files in the working tree (respects .gitignore by construction).
+ * Null when git cannot list them (a damaged index): that is not an empty repository.
+ */
+function trackedFiles(cwd: string): string[] | null {
   try {
     // -z: without it git quotes a non-ASCII name, and the quoted path does not open.
     return git(["ls-files", "-z"], cwd)
       .split("\0")
       .filter(Boolean);
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -136,19 +139,22 @@ function trackedFiles(cwd: string): string[] {
  * `.env` and node_modules stay skipped, preserving the tracked-scan intent above.
  * Fixes the false-green where a git repo with an uncommitted secret file reported
  * "clean" (the same false-all-clear class the path guard in index.ts forbids).
+ * Null when git cannot list them (a damaged index, or a bare repository, which has no working tree).
  */
-function untrackedNonIgnoredFiles(cwd: string): string[] {
+function untrackedNonIgnoredFiles(cwd: string): string[] | null {
   try {
     return git(["ls-files", "-z", "--others", "--exclude-standard"], cwd)
       .split("\0")
       .filter(Boolean);
   } catch {
-    return [];
+    return null;
   }
 }
 
 export interface BuiltinScanResult {
   readonly findings: readonly Finding[];
+  readonly is_git_repo: boolean;
+  /** False when the path is not a repository, or git could not list its files. */
   readonly scanned_working_tree: boolean;
   readonly scanned_history: boolean;
   /** Count of untracked-but-not-gitignored files that were scanned (about-to-commit surface). */
@@ -162,7 +168,7 @@ export interface BuiltinScanResult {
  */
 export function builtinScan(
   path: string,
-  opts: { readonly history?: boolean } = {},
+  opts: { readonly history?: boolean; readonly staged?: boolean } = {},
 ): BuiltinScanResult {
   const cwd = path;
   const findings: Finding[] = [];
@@ -172,8 +178,8 @@ export function builtinScan(
   // .gitignore; scanning the untracked set closes the false-green where a fresh
   // repo's uncommitted secret file reported "clean".
   const repo = isGitRepo(cwd);
-  const files = repo ? trackedFiles(cwd) : [];
-  const untracked = repo ? untrackedNonIgnoredFiles(cwd) : [];
+  const files = repo ? trackedFiles(cwd) : null;
+  const untracked = repo ? untrackedNonIgnoredFiles(cwd) : null;
   let scannedUntracked = 0;
   const scanFile = (rel: string, source: Finding["source"]): void => {
     if (ALLOWLIST_FILE.test(rel)) return;
@@ -187,8 +193,25 @@ export function builtinScan(
       // Intentionally silent: unreadable/binary file — not a finding.
     }
   };
-  for (const rel of files) scanFile(rel, "working-tree");
-  for (const rel of untracked) scanFile(rel, "working-tree-untracked");
+  for (const rel of files ?? []) scanFile(rel, "working-tree");
+  for (const rel of untracked ?? []) scanFile(rel, "working-tree-untracked");
+
+  // 1b) The index — a commit takes the staged copy, which can still hold a secret that
+  // was since edited out of the file on disk. Deleted and unmerged paths have no staged copy.
+  if (opts.staged && repo) {
+    const staged = git(
+      ["diff", "--cached", "--name-only", "-z", "--relative", "--diff-filter=du", "--ignore-submodules"],
+      cwd,
+    )
+      .split("\0")
+      .filter(Boolean);
+    for (const rel of staged) {
+      if (ALLOWLIST_FILE.test(rel)) continue;
+      const blob = `:./${rel}`;
+      if (Number(git(["cat-file", "-s", blob], cwd)) > MAX_FILE_BYTES) continue;
+      findings.push(...scanText(git(["cat-file", "blob", blob], cwd), rel, "working-tree"));
+    }
+  }
 
   // 2) History — patch content of all commits (catches leaked-then-removed secrets).
   let scannedHistory = false;
@@ -216,7 +239,8 @@ export function builtinScan(
 
   return {
     findings: [...uniq.values()],
-    scanned_working_tree: repo,
+    is_git_repo: repo,
+    scanned_working_tree: files !== null && untracked !== null,
     scanned_history: scannedHistory,
     scanned_untracked_count: scannedUntracked,
   };
