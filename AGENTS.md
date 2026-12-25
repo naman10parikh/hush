@@ -64,7 +64,7 @@ Run it without cloning: `npx -y -p github:naman10parikh/hush hush <command>` (np
 `prepare` script on a git install). Inside a clone: `pnpm install && pnpm build`, then `./bin/hush <command>`.
 
 Every command takes `--json` for machine-readable output. Exit codes: `hush scan` exits `1` on any
-finding (the acceptance bar) and `2` when the path is missing. An error inside a command exits `2`; a usage error exits `1`.
+finding (the acceptance bar) and `2` when the path is missing or `--history` could not be read. An error inside a command exits `2`; a usage error exits `1`.
 `doctor` and `advise` exit `0` even on a bad result, so read `score` and `verdict`. `inject` returns the child's exit code,
 `127` if the command was not found, `126` if it could not start, and `128` plus the signal number if it was killed. After a scan, read `notes` in the `--json` output: a folder that is not a git
 repository can exit `0` with nothing scanned by the built-in scanner. Run `hush --help` / `hush --version`.

@@ -51,6 +51,9 @@ function ciWorkflow(): string {
 # Pinned + offline-capable ($0). Scans git HISTORY, not just the working tree.
 name: secret-scan
 on: [push, pull_request]
+permissions:
+  contents: read
+  pull-requests: read # gitleaks lists the commits of the pull request
 jobs:
   scan:
     runs-on: ubuntu-latest
@@ -60,9 +63,13 @@ jobs:
           fetch-depth: 0 # full history (O-03 sub-stance)
       - name: gitleaks (pinned ${GITLEAKS_PINNED_VERSION})
         uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }} # the action refuses to scan a pull request without it
+          GITLEAKS_VERSION: ${GITLEAKS_PINNED_VERSION}
       - name: trufflehog (pinned ${TRUFFLEHOG_PINNED_VERSION}, verified only)
-        uses: trufflesecurity/trufflehog@main
+        uses: trufflesecurity/trufflehog@v${TRUFFLEHOG_PINNED_VERSION}
         with:
+          version: ${TRUFFLEHOG_PINNED_VERSION}
           extra_args: --only-verified
 `;
 }
@@ -218,8 +225,17 @@ export function scaffold(repo: string, flags: InitFlags): ScaffoldStep[] {
     }
   }
   if (all || flags.envExample) {
-    const { body } = generateEnvExample(repo);
-    steps.push(writeIfAbsent(repo, ".env.example", body));
+    let body: string | null = null;
+    try {
+      body = generateEnvExample(repo).body;
+    } catch (err) {
+      steps.push({
+        file: ".env.example",
+        status: "skipped-unavailable",
+        note: err instanceof Error ? err.message : String(err),
+      });
+    }
+    if (body !== null) steps.push(writeIfAbsent(repo, ".env.example", body));
   }
 
   return steps;

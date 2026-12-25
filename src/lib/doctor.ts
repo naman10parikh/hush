@@ -6,7 +6,7 @@
  * All checks are file-level and offline. No secret value is ever read into the
  * report (it reports BOOLEANS about wiring, never values — O-09).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { scanMcpConfig } from "../scanners/mcp-config.js";
 import { GITLEAKS_PINNED_VERSION } from "../scanners/gitleaks.js";
@@ -57,25 +57,35 @@ function checkEnvExample(repo: string): boolean {
   return hasVars && !STALE_MARKERS.test(ex);
 }
 
+// A pre-commit or CI file counts only when it names a secret scanner, not a formatter alone.
+const SCANNER_NAME =
+  /gitleaks|trufflehog|detect-secrets|git-secrets|ggshield|talisman|ripsecrets|detect-private-key|hush scan/i;
+
 function checkScanners(repo: string): boolean {
   return (
     existsSync(join(repo, ".gitleaks.toml")) ||
-    existsSync(join(repo, ".pre-commit-config.yaml")) ||
-    existsSync(join(repo, ".github", "workflows", "acceptance.yml"))
+    SCANNER_NAME.test(read(join(repo, ".pre-commit-config.yaml")) ?? "") ||
+    SCANNER_NAME.test(read(join(repo, ".github", "workflows", "acceptance.yml")) ?? "")
   );
 }
 
 function checkSopsBreakglass(repo: string): boolean {
   const sops = read(join(repo, ".sops.yaml"));
   if (!sops) return false;
-  // ≥2 recipient keys (e.g. an age: alongside a kms:, or two age recipients).
-  const ageCount = (sops.match(/age1[0-9a-z]+/g) ?? []).length;
-  const hasKms = /kms:|gcp_kms:|azure_keyvault:/i.test(sops);
+  // ≥2 DIFFERENT recipient keys (e.g. an age: alongside a kms:, or two age recipients).
+  // The same key under two rules, or a key in a comment, is not a second recipient.
+  const body = sops.replace(/(^|\s)#.*$/gm, "$1");
+  const ageCount = new Set(body.match(/age1[0-9a-z]+/g) ?? []).size;
+  const hasKms = /kms:|gcp_kms:|azure_keyvault:/i.test(body);
   return ageCount >= 2 || (ageCount >= 1 && hasKms);
 }
 
 /** Run the full wiring report for `repoPath`. */
 export function doctor(repoPath: string): DoctorReport {
+  // Same guard as scan: a mistyped path must not read as a checked repo.
+  if (!existsSync(repoPath) || !statSync(repoPath).isDirectory()) {
+    throw new Error(`path not found or not a directory: ${repoPath} (nothing was checked)`);
+  }
   const gitignore_ok = checkGitignore(repoPath);
   const env_example_schema_only = checkEnvExample(repoPath);
   const mcp = scanMcpConfig(repoPath);

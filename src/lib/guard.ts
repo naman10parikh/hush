@@ -4,6 +4,7 @@
  * traversal (`../../etc/passwd`). Used by `hush broker` and the MCP broker tool.
  */
 import { resolve } from "node:path";
+import { containsSecretByPrefix, redact } from "./redact.js";
 
 const SAFE_NAME = /^[a-zA-Z0-9_-]+$/;
 
@@ -12,9 +13,13 @@ const SAFE_NAME = /^[a-zA-Z0-9_-]+$/;
  * success so it can be used inline.
  */
 export function safeSecretName(name: string): string {
+  // A key pasted where its name belongs would come back inside the handle (O-09).
+  if (containsSecretByPrefix(name)) {
+    throw new Error("that looks like a secret value, not a secret name. Pass the name only (O-09)");
+  }
   if (!SAFE_NAME.test(name)) {
     throw new Error(
-      `invalid secret name "${name}" — must match /^[a-zA-Z0-9_-]+$/ (path-traversal guard, P-18)`,
+      `invalid secret name "${redact(name)}" — must match /^[a-zA-Z0-9_-]+$/ (path-traversal guard, P-18)`,
     );
   }
   return name;

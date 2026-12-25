@@ -16,6 +16,10 @@
 # Exit 0 = all blocks pass K times. Nonzero = the acceptance bar is not met.
 set -euo pipefail
 
+# A git hook exports GIT_DIR and friends. Left set, the throwaway repos below would be the caller's real one.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 HUSH_BIN="${HUSH_BIN:-$(cd "$(dirname "$0")/.." && pwd)/bin/hush}"
 K="${ACCEPT_K:-3}"
 

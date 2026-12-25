@@ -27,7 +27,8 @@ RUN corepack enable
 
 WORKDIR /hush
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile || pnpm install
+# --ignore-scripts: `prepare` runs tsc, and the source is not here yet. `pnpm build` below compiles it.
+RUN pnpm install --frozen-lockfile --ignore-scripts || pnpm install --ignore-scripts
 COPY . .
 RUN pnpm build
 

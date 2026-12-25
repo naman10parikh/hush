@@ -118,8 +118,11 @@ function asString(v: unknown, field: string): string {
   return v;
 }
 
-function asBool(v: unknown): boolean | undefined {
-  return typeof v === "boolean" ? v : undefined;
+/** An absent flag is undefined; a wrong type throws, because a dropped flag reads as a scan that ran. */
+function asBool(v: unknown, field: string): boolean | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "boolean") throw new Error(`'${field}' must be true or false`);
+  return v;
 }
 
 /**
@@ -132,10 +135,10 @@ export function callTool(name: string, args: Record<string, unknown>): ToolCallR
     case "hush_scan": {
       const report = scanRepo({
         path: asString(args.path, "path"),
-        staged: asBool(args.staged),
-        history: asBool(args.history),
-        verify: asBool(args.verify),
-        mcpConfig: asBool(args.mcpConfig),
+        staged: asBool(args.staged, "staged"),
+        history: asBool(args.history, "history"),
+        verify: asBool(args.verify, "verify"),
+        mcpConfig: asBool(args.mcpConfig, "mcpConfig"),
       });
       return {
         content: {
@@ -158,7 +161,7 @@ export function callTool(name: string, args: Record<string, unknown>): ToolCallR
 
     case "hush_rotate_plan":
       return {
-        content: rotationPlan(asString(args.secretRef, "secretRef"), asBool(args.liveConnections) ?? false),
+        content: rotationPlan(asString(args.secretRef, "secretRef"), asBool(args.liveConnections, "liveConnections") ?? false),
         isError: false,
       };
 
@@ -170,7 +173,7 @@ export function callTool(name: string, args: Record<string, unknown>): ToolCallR
         content: {
           handle: `hush://store/${safe}`,
           expiresAt,
-          wrapped: asBool(args.wrap) ?? false,
+          wrapped: asBool(args.wrap, "wrap") ?? false,
           note: "no value returned (O-09). The handle is a label only: deliver the value with a secret manager you run, such as OpenBao or Vault",
         },
         isError: false,

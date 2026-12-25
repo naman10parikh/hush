@@ -5,6 +5,7 @@
 import type { Command } from "commander";
 import { run, type CommandResult } from "../io.js";
 import { remediationPlan } from "../../lib/doctrine.js";
+import { redact } from "../../lib/redact.js";
 import { appendRun, COMMAND_JTBD, HUSH_MODEL } from "../../lib/runlog.js";
 
 export interface RemediateOpts {
@@ -13,7 +14,8 @@ export interface RemediateOpts {
 
 export function remediateHandler(target: string, _opts: RemediateOpts): CommandResult {
   const started = Date.now();
-  const plan = remediationPlan(target);
+  // A pasted finding can hold the key itself, so never echo it raw (O-09).
+  const plan = remediationPlan(redact(target));
 
   appendRun({
     cmd: "remediate",
@@ -25,7 +27,7 @@ export function remediateHandler(target: string, _opts: RemediateOpts): CommandR
   });
 
   const text =
-    `rotate-first plan for "${target}" (consent required before any history rewrite):\n` +
+    `rotate-first plan for "${plan.target}" (consent required before any history rewrite):\n` +
     plan.ordered_steps.map((s) => `  ${s}`).join("\n") +
     `\n⚠ ${plan.warning}\nbrain: ${plan.brain_refs.join(", ")}`;
 

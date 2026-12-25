@@ -38,7 +38,8 @@ interface Rule {
 const RULES: readonly Rule[] = [
   {
     // git rm --cached / un-track / "removed it from the repo" — the canonical false-green (S-01/S-02).
-    test: /\b(git\s+rm\s+--cached|untrack|un-track|removed?\s+(the\s+)?file|deleted?\s+(the\s+)?\.env|removed?\s+(it\s+)?in\s+a\s+later\s+commit)\b/i,
+    // "untracked" counts only as a move ("I untracked it"), not as a state ("an untracked file").
+    test: /\b(git\s+rm\s+(?:-\S+\s+)*--cached|un-?track(?:ing)?|(?:i|we)\s+un-?tracked|un-?tracked\s+(?:it|the|them|that|this|my|our)|removed?\s+(the\s+)?(?:file|\.env)|deleted?\s+(the\s+)?(?:file|\.env)|removed?\s+(it\s+)?in\s+a\s+later\s+commit)\b/i,
     verdict: "false-green",
     false_green: true,
     doctrine:
@@ -85,7 +86,7 @@ const RULES: readonly Rule[] = [
   },
   {
     // Not rotated yet, or only planned: never let the bare word "rotated" pass as done.
-    test: /(?:\bnot|\bnever|n['’]t)\s+(?:(?:yet|been|fully)\s+)*(?:rotated|revoked|proven\s+dead|confirmed)\b|\bbe\s+(?:rotated|revoked)\b|\bun-?rotated\b/i,
+    test: /(?:\bnot|\bnever|n['’]t)\s+(?:(?:yet|been|fully)\s+)*(?:rotated|revoked|proven\s+dead|confirmed)\b|\bbe\s+(?:rotated|revoked)\b|\bun-?rotated\b|\b(?:nobody|no\s+one)\s+(?:has\s+)?(?:rotated|revoked)\b|\b(?:old|previous|original|leaked)\b(?:(?!\bnew\b)[^.;,]){0,25}\bstill\s+(?:live|active|valid|enabled|accepted|work(?:s|ing)?)\b/i,
     verdict: "rotate-first",
     false_green: false,
     doctrine: "The secret is still LIVE. Rotate it at the provider now, prove the old value is dead, then scrub history as hygiene (with consent).",
