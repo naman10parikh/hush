@@ -27,6 +27,7 @@
  *   - the /api/ask handler spawns the CLI with an ARG ARRAY (never a shell
  *     string) and caps input length — no shell injection.
  *   - request-body capped (DoS guard); only the documented routes answer.
+ *   - /api/* answers only a loopback Host and never another site's page.
  *
  * Zero-dep on purpose (PLAN §10): the secret-shaped detector mirrors the prefixes
  * in src/lib/redact.ts inline (the same approach scripts/runs-view.mjs takes), so
@@ -124,8 +125,9 @@ function escapeHtml(s) {
 
 function inlineMd(text) {
   let s = escapeHtml(text);
-  // fenced inline code first (so its content isn't further transformed)
-  s = s.replace(/`([^`]+)`/g, (_m, code) => `<code>${code}</code>`);
+  // inline code is set aside first and put back last (so its content isn't further transformed)
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_m, code) => `\uE000${codes.push(code) - 1}\uE000`);
   // [[wikilink]] → an in-app anchor the SPA intercepts (resolves to a brain file)
   s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, label) => {
     const t = String(target).trim();
@@ -137,15 +139,40 @@ function inlineMd(text) {
     return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   });
   // bold then italic
-  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  // (bold may hold *italic*, or its closing stars would pair with the next bold's opening ones)
+  s = s.replace(/\*\*(?!\*)((?:[^*]|\*(?!\*))+)\*\*/g, "<strong>$1</strong>");
   s = s.replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
-  return s;
+  return s.replace(/\uE000(\d+)\uE000/g, (_m, i) => `<code>${codes[i]}</code>`);
+}
+
+const BLOCK_START = /^\s*$|^```|^\s*---+\s*$|^#{1,6}\s|^>|^\s*(?:\d+\.|[-*])\s|^\s*\|.*\|\s*$/;
+const TAKES_WRAP = /^>\s?\S|^\s*(?:\d+\.|[-*])\s/; // a quote or list item, like a paragraph, can wrap
+
+/** Join each wrapped line onto the paragraph, list item or quote it carries on. */
+function joinWrapped(lines) {
+  const out = [];
+  let inCode = false;
+  let open = false; // can the last line in `out` still take a wrapped one?
+  for (const raw of lines) {
+    const line = raw.replace(/\r$/, "");
+    if (/^```/.test(line)) inCode = !inCode;
+    const last = out.length - 1;
+    const sameQuote = open && line.startsWith(">") && out[last].startsWith(">");
+    const rest = sameQuote ? line.replace(/^>\s?/, "") : line;
+    if (open && !BLOCK_START.test(rest)) {
+      out[last] += ` ${rest.trim()}`;
+      continue;
+    }
+    out.push(line);
+    open = !inCode && (!BLOCK_START.test(line) || TAKES_WRAP.test(line));
+  }
+  return out;
 }
 
 function renderMarkdown(md) {
   // strip YAML frontmatter
   const body = md.replace(/^---\n[\s\S]*?\n---\n/, "");
-  const lines = body.split("\n");
+  const lines = joinWrapped(body.split("\n"));
   const html = [];
   let inCode = false;
   let listType = null; // 'ul' | 'ol' | null
@@ -234,8 +261,8 @@ function renderMarkdown(md) {
         .trim()
         .replace(/^\|/, "")
         .replace(/\|$/, "")
-        .split("|")
-        .map((c) => `<span class="td">${inlineMd(c.trim())}</span>`)
+        .split(/(?<!\\)\|/) // an escaped \| is text, not a cell border
+        .map((c) => `<span class="td">${inlineMd(c.trim().replace(/\\\|/g, "|"))}</span>`)
         .join("");
       html.push(`<div class="tr">${cells}</div>`);
       continue;
@@ -368,7 +395,17 @@ function summarizeRuns(records) {
 // ANSI colour codes are stripped before matching.
 // ---------------------------------------------------------------------------
 
+const EVAL_TIMEOUT_MS = 120_000; // past this the runner is taken to be stuck, not slow.
+let evalRun = null; // the run in progress; requests that arrive meanwhile share it.
+
 function runEvals() {
+  evalRun ??= startEvals().finally(() => {
+    evalRun = null;
+  });
+  return evalRun;
+}
+
+function startEvals() {
   return new Promise((resolveP) => {
     if (!existsSync(EVAL_RUNNER)) {
       resolveP({ available: false, reason: "eval/run.mjs not found", tasks: [] });
@@ -378,6 +415,12 @@ function runEvals() {
       cwd: REPO_ROOT,
       env: { ...process.env, NO_COLOR: "1" },
     });
+    // answer here, not on close: a stuck grandchild (git) can hold the pipes open.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      resolveP({ available: false, reason: `the eval run took over ${EVAL_TIMEOUT_MS / 1000}s and was stopped`, tasks: [] });
+    }, EVAL_TIMEOUT_MS);
+    child.on("close", () => clearTimeout(timer));
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d.toString()));
@@ -394,6 +437,12 @@ function runEvals() {
         if (m) {
           tasks.push({ status: m[1], id: m[2], level: m[3].split(",")[0].trim(), detail: m[4].trim() });
         }
+      }
+      if (!tasks.length) {
+        // a crash before the first task is not a red board: say why nothing was graded.
+        const why = err.match(/^(?:\[eval\] fatal: )?\w*Error\b.*$/m)?.[0] ?? err.trim();
+        resolveP({ available: false, reason: why || `the eval runner graded nothing (exit ${code})`, tasks: [] });
+        return;
       }
       // acceptance status = GT-15 (the §5 acceptance flow)
       const accept = tasks.find((t) => t.id === "GT-15");
@@ -490,12 +539,26 @@ function readBody(req) {
 // router
 // ---------------------------------------------------------------------------
 
+/** The Host check stops DNS rebinding; Origin and Sec-Fetch-Site stop another site's page. */
+function isLocalRequest(req) {
+  const host = req.headers.host ?? "";
+  if (![HOST, "localhost"].includes(host.replace(/:\d+$/, ""))) return false;
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== `http://${host}`) return false;
+  const site = req.headers["sec-fetch-site"];
+  return site === undefined || site === "same-origin" || site === "none";
+}
+
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
     const path = url.pathname;
 
     // --- API routes ---
+    if (path.startsWith("/api/") && !isLocalRequest(req)) {
+      sendJson(res, 403, { error: "forbidden: open the cockpit on 127.0.0.1 or localhost" });
+      return;
+    }
     if (path === "/api/health") {
       sendJson(res, 200, { ok: true, service: "hush-cockpit", repo: REPO_ROOT });
       return;

@@ -37,3 +37,16 @@ it("leaves the caller's repository alone when GIT_DIR is set", () => {
     rmSync(caller, { recursive: true, force: true });
   }
 }, 60_000);
+
+it("refuses an ACCEPT_K that would run no block", () => {
+  for (const k of ["three", "0"]) {
+    // Any existing file will do as the CLI: no block may start.
+    const run = spawnSync("bash", [SCRIPT], {
+      encoding: "utf8",
+      env: { ...cleanEnv, HUSH_BIN: SCRIPT, ACCEPT_K: k },
+    });
+    expect(run.stdout).not.toContain("ACCEPTANCE PASS");
+    expect(run.stderr).toContain("ACCEPT_K");
+    expect(run.status).toBe(1);
+  }
+}, 30_000);

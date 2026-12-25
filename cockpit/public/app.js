@@ -196,6 +196,9 @@ async function loadEvals(force = false) {
     const data = await api("/api/evals");
     evalsLoaded = true;
     if (!data.available) {
+      // nothing was graded this time, so earlier scores must not stay in the masthead
+      $("#stat-evals").textContent = "—";
+      $("#stat-accept").textContent = "—";
       banner.innerHTML = `<div class="eb-icon"><i class="ph ph-warning"></i></div><div><div class="eb-title">Eval runner unavailable</div><div class="eb-sub">${escapeHtml(data.reason || "")}</div></div>`;
       return;
     }
