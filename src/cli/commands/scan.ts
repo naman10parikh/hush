@@ -1,6 +1,6 @@
 /**
  * `hush scan` — run the scanning stack (gitleaks prevent/catch + trufflehog
- * verify + .mcp.json literal-secret check + base64). Exit 1 if any finding
+ * verify + .mcp.json literal-secret check). Exit 1 if any finding
  * (the acceptance bar). [JOB 2]
  */
 import type { Command } from "commander";
@@ -36,14 +36,16 @@ export function scanHandler(path: string, opts: ScanOpts): CommandResult {
     findings_count: report.findings.length,
   });
 
+  const notes = report.notes.length ? `\nnotes: ${report.notes.join("; ")}` : "";
   const text =
-    report.findings.length === 0
+    (report.findings.length === 0 && !report.scanners.builtin
+      ? "not scanned: the built-in scanner read nothing, so this is NOT an all-clear"
+      : report.findings.length === 0
       ? `clean — no findings (scanners: builtin${report.scanners.gitleaks ? "+gitleaks" : ""}${report.scanners.trufflehog ? "+trufflehog" : ""})`
       : `${report.findings.length} finding(s):\n` +
         report.findings
           .map((f) => `  [${f.rule}] ${f.file} (${f.source}) — ${f.redacted_snippet}`)
-          .join("\n") +
-        (report.notes.length ? `\nnotes: ${report.notes.join("; ")}` : "");
+          .join("\n")) + notes;
 
   return {
     exitCode: report.exitCode,

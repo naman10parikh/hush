@@ -43,7 +43,7 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   {
     name: "hush_scan",
     description:
-      "Scan a repo for leaked secrets (gitleaks prevent/catch + trufflehog verify + .mcp.json + base64). Returns redacted findings + exitCode (1 if any finding). Never returns a raw value.",
+      "Scan a repo for leaked secrets (gitleaks prevent/catch + trufflehog verify + .mcp.json). hush itself does not decode encoded values. Returns redacted findings + exitCode (1 if any finding). Never returns a raw value.",
     inputSchema: {
       type: "object",
       properties: { path: STR, staged: BOOL, history: BOOL, verify: BOOL, mcpConfig: BOOL },
@@ -81,7 +81,7 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
   {
     name: "hush_broker",
     description:
-      "Return a short-TTL HANDLE for a secret — never the value (O-09). Returns { handle:'hush://store/<name>', expiresAt }. Use `hush inject` to deliver the value to a child process.",
+      "Return a short-TTL HANDLE for a secret — never the value (O-09). Returns { handle:'hush://store/<name>', expiresAt }. The handle is a label only: hush has no secret store yet, so nothing resolves it. Deliver the value to the process with a secret manager you run, such as OpenBao or Vault.",
     inputSchema: {
       type: "object",
       properties: { secretName: STR, ttl: STR, wrap: BOOL },
@@ -171,7 +171,7 @@ export function callTool(name: string, args: Record<string, unknown>): ToolCallR
           handle: `hush://store/${safe}`,
           expiresAt,
           wrapped: asBool(args.wrap) ?? false,
-          note: "no value returned — deliver via `hush inject` (O-09)",
+          note: "no value returned (O-09). The handle is a label only: deliver the value with a secret manager you run, such as OpenBao or Vault",
         },
         isError: false,
       };

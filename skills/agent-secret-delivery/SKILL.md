@@ -33,8 +33,8 @@ the tool-call logs, and possibly the next commit).
 3. **Inject via FILE-MOUNT (0400, tmpfs) over ENV VAR; NEVER a committed `.env`.** Env vars are readable
    via `/proc/<PID>/environ` and **inherited by every child process** + captured by crash dumps.
    Preference order: **broker/dynamic-at-runtime (memory) > 0400 file-mount in `/run/secrets` tmpfs >
-   just-in-time env via a `run`-wrapper > committed `.env` (NEVER)**. `hush inject -- <cmd>` follows this
-   order and refuses to export into the parent env. (O-10, P-11)
+   just-in-time env via a `run`-wrapper > committed `.env` (NEVER)**. `hush inject -- <cmd>` only
+   reports this order: it runs the command with the environment it already has and mounts nothing. (O-10, P-11)
 4. **Close the five agent-channel leaks** — (a) context window (handle, not value), (b) logs/traces
    (redact secret-shaped strings — `src/lib/redact.ts`), (c) prompt-injection (treat extracted page
    content as untrusted; the *capability* to read a raw secret must not exist), (d) error messages /
@@ -45,9 +45,9 @@ the tool-call logs, and possibly the next commit).
 
 1. **Pick the identity** — workload identity if the platform offers it; else response-wrapped AppRole
    (`role_id` in CI secrets, single-use wrapped `secret_id`); never a static `secret_id` in the repo (S-06).
-2. **Broker the secret** — `hush broker <name> --ttl <s> [--wrap]` → a handle; the consumer redeems it
-   at runtime.
-3. **Inject** — `hush inject -- <cmd>` (file-mount/`run`-wrapper); never `export`.
+2. **Broker the secret** — `hush broker <name> --ttl <s> [--wrap]` → a handle. It is only a
+   label: hush has no store yet, so the value must come from a manager you run, such as OpenBao or Vault.
+3. **Inject** — use your manager's own file mount or `run` wrapper; never `export`. `hush inject` adds no secret.
 4. **Verify the channels** — grep the transcript/logs for secret-shaped strings (any hit = a leak, S-08).
 
 ## Output format

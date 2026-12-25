@@ -12,6 +12,7 @@
  */
 import type { Command } from "commander";
 import { spawnSync } from "node:child_process";
+import { constants } from "node:os";
 import { run, type CommandResult } from "../io.js";
 import { appendRun, COMMAND_JTBD, HUSH_MODEL } from "../../lib/runlog.js";
 
@@ -22,6 +23,20 @@ export interface InjectOpts {
 const INJECTION_ORDER =
   "file-mount(0400/tmpfs) > run-wrapper(doppler/infisical/op/vault run) > env(dev-only) > committed .env (NEVER)";
 
+/**
+ * Run the child and return its exit code. A child that never started or was killed has no code of its own, so
+ * use the shell's: 127 not found, 126 could not start, 128 + the signal number when killed. Never 0.
+ */
+function runChild(bin: string, args: readonly string[]): { exit: number; failure?: string } {
+  const res = spawnSync(bin, args, { stdio: "inherit", env: process.env });
+  if (typeof res.status === "number") return { exit: res.status };
+  if (res.signal) {
+    return { exit: 128 + constants.signals[res.signal], failure: `killed by ${res.signal}` };
+  }
+  const code = (res.error as NodeJS.ErrnoException | undefined)?.code ?? "unknown error";
+  return { exit: code === "ENOENT" ? 127 : 126, failure: `could not start (${code})` };
+}
+
 export function injectHandler(cmd: readonly string[], _opts: InjectOpts): CommandResult {
   const started = Date.now();
   if (cmd.length === 0) {
@@ -31,13 +46,7 @@ export function injectHandler(cmd: readonly string[], _opts: InjectOpts): Comman
 
   // Run the child inheriting the caller's env (the run-wrapper shape). hush adds
   // NO new secret to the env and writes NO .env — that is the O-10 guarantee.
-  const childExit =
-    bin !== undefined
-      ? (() => {
-          const res = spawnSync(bin, args, { stdio: "inherit", env: process.env });
-          return typeof res.status === "number" ? res.status : 0;
-        })()
-      : 0;
+  const { exit: childExit, failure } = runChild(bin ?? "", args);
 
   appendRun({
     cmd: "inject",
@@ -51,10 +60,11 @@ export function injectHandler(cmd: readonly string[], _opts: InjectOpts): Comman
   const json = {
     ran: cmd.join(" "),
     childExit,
+    ...(failure ? { failure } : {}),
     injection_order: INJECTION_ORDER,
     note: "no secret backend configured — child ran with the caller's env; no .env written, parent env not expanded (O-10/P-11)",
   };
-  const text = `ran: ${cmd.join(" ")} (exit ${childExit})\ninjection order: ${INJECTION_ORDER}`;
+  const text = `ran: ${cmd.join(" ")} (exit ${childExit}${failure ? `, ${failure}` : ""})\ninjection order: ${INJECTION_ORDER}`;
 
   return { exitCode: childExit, json, text };
 }
@@ -62,7 +72,7 @@ export function injectHandler(cmd: readonly string[], _opts: InjectOpts): Comman
 export function register(program: Command): void {
   program
     .command("inject")
-    .description("run a child process with secrets injected (never via parent env)")
+    .description("run a command with the environment it already has (adds no secret yet)")
     .argument("<cmd...>", "the command to run after `--`")
     .option("--json", "machine-readable output")
     .action((cmd: string[], opts: InjectOpts) => run(() => injectHandler(cmd, opts), opts));

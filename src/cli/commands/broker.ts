@@ -3,8 +3,8 @@
  * value; logs the handoff (who/what/when). The embodiment of O-09. [JOB 8]
  *
  * HARD invariant: the return contains `handle` + `expiresAt`, never a `value`.
- * The actual secret reaches the child process via a broker/run-wrapper (JOB 9),
- * never the model's context.
+ * The handle is a label: hush has no store yet, so a secret manager you run must
+ * put the value in the child process, never in the model's context.
  */
 import type { Command } from "commander";
 import { run, type CommandResult } from "../io.js";
@@ -45,7 +45,7 @@ export function brokerHandler(name: string, opts: BrokerOpts): CommandResult {
 
   // The return is a HANDLE, never a value (O-09). `wrapped` marks single-use.
   const json = { handle, expiresAt, wrapped: opts.wrap ?? false };
-  const text = `handle: ${handle}\nexpiresAt: ${expiresAt}${opts.wrap ? "\n(response-wrapped, single-use)" : ""}\n(no value returned — use \`hush inject\` to deliver it to a process, O-09)`;
+  const text = `handle: ${handle}\nexpiresAt: ${expiresAt}${opts.wrap ? "\n(response-wrapped, single-use)" : ""}\n(no value returned, O-09. The handle is a label only: deliver the value with a secret manager you run, such as OpenBao or Vault)`;
 
   return { exitCode: 0, json, text };
 }

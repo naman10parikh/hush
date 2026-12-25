@@ -137,7 +137,7 @@ hush rotate-plan <secret-ref>     # issue, deploy, verify, revoke
 hush init [--scanner|--sops|--gitignore|--env-example]   # scaffold the setup hush recommends
 hush env-example [path] [--write] # .env.example from the variables the code reads
 hush broker <name> [--ttl]        # a short-lived handle, never a value
-hush inject -- <cmd>              # run a child process with secrets through a file mount
+hush inject -- <cmd>              # run a command with the environment it has; adds no secret yet
 hush tool <job>                   # the layer to use for a job
 hush runs [--view]                # the redacted run log
 ```
