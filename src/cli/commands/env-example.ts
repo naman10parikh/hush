@@ -4,7 +4,7 @@
  * copy-a-stale-superset anti-pattern. [JOB 1, S-14]
  */
 import type { Command } from "commander";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { run, type CommandResult } from "../io.js";
 import { generateEnvExample } from "../../lib/env-example.js";
@@ -21,7 +21,14 @@ export function envExampleHandler(path: string, opts: EnvExampleOpts): CommandRe
 
   let written = false;
   if (opts.write) {
-    writeFileSync(join(path, ".env.example"), body, "utf8");
+    const target = join(path, ".env.example");
+    // No vars can also mean git listed no files, so never replace a real schema with an empty one.
+    if (vars.length === 0 && existsSync(target) && readFileSync(target, "utf8") !== body) {
+      throw new Error(
+        "no env vars found in git-tracked source, so the existing .env.example was left as it is. Run `git add` on your source first, or delete the file to write an empty schema",
+      );
+    }
+    writeFileSync(target, body, "utf8");
     written = true;
   }
 

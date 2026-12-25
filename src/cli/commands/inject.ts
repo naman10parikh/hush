@@ -14,6 +14,7 @@ import type { Command } from "commander";
 import { spawnSync } from "node:child_process";
 import { constants } from "node:os";
 import { run, type CommandResult } from "../io.js";
+import { redact } from "../../lib/redact.js";
 import { appendRun, COMMAND_JTBD, HUSH_MODEL } from "../../lib/runlog.js";
 
 export interface InjectOpts {
@@ -57,14 +58,16 @@ export function injectHandler(cmd: readonly string[], _opts: InjectOpts): Comman
     findings_count: 0,
   });
 
+  // The shell may have expanded a secret into an argument, so never echo the command raw (O-09).
+  const ran = redact(cmd.join(" "));
   const json = {
-    ran: cmd.join(" "),
+    ran,
     childExit,
     ...(failure ? { failure } : {}),
     injection_order: INJECTION_ORDER,
     note: "no secret backend configured — child ran with the caller's env; no .env written, parent env not expanded (O-10/P-11)",
   };
-  const text = `ran: ${cmd.join(" ")} (exit ${childExit}${failure ? `, ${failure}` : ""})\ninjection order: ${INJECTION_ORDER}`;
+  const text = `ran: ${ran} (exit ${childExit}${failure ? `, ${failure}` : ""})\ninjection order: ${INJECTION_ORDER}`;
 
   return { exitCode: childExit, json, text };
 }

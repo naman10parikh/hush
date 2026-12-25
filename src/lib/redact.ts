@@ -24,14 +24,14 @@ export interface SecretPattern {
 
 export const SECRET_PATTERNS: readonly SecretPattern[] = [
   { rule: "anthropic-api-key", regex: /sk-ant-[A-Za-z0-9_-]{8,}/g },
-  { rule: "openai-api-key", regex: /sk-(?:proj-)?[A-Za-z0-9]{16,}/g },
+  { rule: "openai-api-key", regex: /sk-(?:(?:proj|svcacct|admin)-(?=[A-Za-z0-9_-]*[A-Z])(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{16,}|(?:proj-)?[A-Za-z0-9]{16,})/g },
   { rule: "aws-access-key-id", regex: /A(?:KIA|SIA|GPA|IDA|ROA|IPA|NPA|NVA)[0-9A-Z]{16}/g },
   { rule: "github-pat", regex: /gh[pousr]_[A-Za-z0-9]{16,}/g },
   { rule: "github-fine-grained-pat", regex: /github_pat_[A-Za-z0-9_]{20,}/g },
   { rule: "slack-token", regex: /xox[baprs]-[A-Za-z0-9-]{10,}/g },
   { rule: "google-api-key", regex: /AIza[0-9A-Za-z_-]{35}/g },
   { rule: "stripe-secret-key", regex: /(?:sk|rk)_(?:live|test)_[0-9A-Za-z]{16,}/g },
-  { rule: "private-key-block", regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/g },
+  { rule: "private-key-block", regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY(?: BLOCK)?-----/g },
   { rule: "jwt", regex: /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
 ];
 

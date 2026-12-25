@@ -49,6 +49,7 @@ export function trufflehogVerify(path: string): TrufflehogResult {
   }
   try {
     let stdout = "";
+    let note: string | undefined;
     try {
       stdout = execFileSync(
         "trufflehog",
@@ -56,8 +57,10 @@ export function trufflehogVerify(path: string): TrufflehogResult {
         { encoding: "utf8" },
       );
     } catch (err: unknown) {
-      const e = err as { stdout?: string };
+      const e = err as { stdout?: string; status?: number | null; code?: string };
       stdout = typeof e.stdout === "string" ? e.stdout : "";
+      // Findings alone do not make it exit nonzero (no --fail), so this run is incomplete.
+      note = `trufflehog run failed (exit ${e.status ?? e.code ?? "unknown"}); verify step incomplete — plan-only`;
     }
     const findings: Finding[] = [];
     for (const line of stdout.split("\n")) {
@@ -76,7 +79,7 @@ export function trufflehogVerify(path: string): TrufflehogResult {
         // Intentionally silent: non-JSON progress line.
       }
     }
-    return { available: true, findings };
+    return { available: true, findings, note };
   } catch (err) {
     return {
       available: true,

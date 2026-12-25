@@ -119,9 +119,9 @@ function scanText(
 /** List git-tracked files in the working tree (respects .gitignore by construction). */
 function trackedFiles(cwd: string): string[] {
   try {
-    return git(["ls-files"], cwd)
-      .split("\n")
-      .map((f) => f.trim())
+    // -z: without it git quotes a non-ASCII name, and the quoted path does not open.
+    return git(["ls-files", "-z"], cwd)
+      .split("\0")
       .filter(Boolean);
   } catch {
     return [];
@@ -139,9 +139,8 @@ function trackedFiles(cwd: string): string[] {
  */
 function untrackedNonIgnoredFiles(cwd: string): string[] {
   try {
-    return git(["ls-files", "--others", "--exclude-standard"], cwd)
-      .split("\n")
-      .map((f) => f.trim())
+    return git(["ls-files", "-z", "--others", "--exclude-standard"], cwd)
+      .split("\0")
       .filter(Boolean);
   } catch {
     return [];

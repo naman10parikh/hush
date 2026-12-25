@@ -40,7 +40,8 @@ function read(path: string): string | null {
 function checkGitignore(repo: string): boolean {
   const gi = read(join(repo, ".gitignore"));
   if (!gi) return false;
-  const ignoresEnv = /(^|\n)\s*\.env(\*|\b)/.test(gi);
+  // Whole line only: `.env.local` or `.env*.local` does not ignore `.env` itself.
+  const ignoresEnv = /^\s*\.env\*?\s*$/m.test(gi);
   const keepsExample = /(^|\n)\s*!\.env\.example\b/.test(gi);
   return ignoresEnv && keepsExample;
 }

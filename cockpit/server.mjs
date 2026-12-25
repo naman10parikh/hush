@@ -332,7 +332,8 @@ function readRuns() {
   let leaks = 0;
   let malformed = 0;
   for (const line of lines) {
-    if (SECRET_SHAPED.test(line)) {
+    // search(), not test(): the regex is global, so test() would start mid-line after a hit.
+    if (line.search(SECRET_SHAPED) !== -1) {
       leaks++;
       continue; // NEVER surface a line carrying a secret-shaped value (O-09)
     }
@@ -428,7 +429,8 @@ function runHush(args) {
       try {
         resolveP({ ok: true, data: JSON.parse(out.trim()) });
       } catch {
-        resolveP({ ok: true, data: { raw: redactText(out.trim() || err.trim()) } });
+        // every call passes --json, so anything else means the CLI failed.
+        resolveP({ ok: false, error: redactText(err.trim() || out.trim()) || "hush gave no answer" });
       }
     });
   });
@@ -438,7 +440,8 @@ async function handleAsk(body) {
   const mode = body?.mode === "tool" ? "tool" : "advise"; // advise | tool
   const query = String(body?.query ?? "").slice(0, MAX_ASK_LEN).trim();
   if (!query) return { error: "empty query" };
-  const args = mode === "tool" ? ["tool", query, "--json"] : ["advise", query, "--json"];
+  // `--` ends the options, so a question that starts with a dash stays a question.
+  const args = [mode, "--json", "--", query];
   const result = await runHush(args);
   if (!result.ok) return { error: result.error };
   // O-09: the CLI already returns handles/verdicts, but redact defensively.

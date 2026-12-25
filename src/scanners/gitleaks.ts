@@ -71,6 +71,13 @@ interface GitleaksRawFinding {
   readonly Secret?: string;
 }
 
+/** The match with gitleaks' own Secret masked: redact() alone misses short and hex values (O-09). */
+function maskSecret(r: GitleaksRawFinding): string {
+  if (!r.Secret) return r.Match ?? "";
+  const mask = `[REDACTED:${r.RuleID ?? "gitleaks-finding"}]`;
+  return r.Match?.includes(r.Secret) ? r.Match.split(r.Secret).join(mask) : mask;
+}
+
 /**
  * Run gitleaks over `path`. `mode` = "detect" (history) or "protect" (staged).
  * Returns findings with secrets REDACTED (gitleaks emits raw secrets in JSON —
@@ -102,17 +109,22 @@ export function gitleaksScan(
     }
     let stdout = "";
     try {
-      stdout = execFileSync("gitleaks", args, { encoding: "utf8" });
+      stdout = execFileSync("gitleaks", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
     } catch (err: unknown) {
       // gitleaks exit 1 = findings; its JSON is still on stdout.
-      const e = err as { stdout?: string };
+      const e = err as { stdout?: string; status?: number | null; code?: string };
       stdout = typeof e.stdout === "string" ? e.stdout : "";
+      // A nonzero exit with no findings is a failed run, not a clean scan: no report when it cannot
+      // load its config, an empty list when the git scan itself fails.
+      if (/^(\[\s*\])?$/.test(stdout.trim())) {
+        throw new Error(`stopped with no findings reported (exit ${e.status ?? e.code ?? "unknown"})`);
+      }
     }
     const raw = stdout.trim() ? (JSON.parse(stdout) as GitleaksRawFinding[]) : [];
     const findings: Finding[] = raw.map((r) => ({
       rule: r.RuleID ?? "gitleaks-finding",
       file: r.File ?? "<unknown>",
-      redacted_snippet: redact(r.Match ?? r.Secret ?? "").slice(0, 200),
+      redacted_snippet: redact(maskSecret(r)).slice(0, 200),
       source: mode === "protect" ? "working-tree" : "history",
     }));
     return { available: true, findings };
