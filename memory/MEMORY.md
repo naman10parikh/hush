@@ -92,6 +92,6 @@ later commit" · GCP "rotation enabled" (it's **notify-only** — you build the 
 
 ## Operating context
 
-Always Opus 4.8 (`claude-opus-4-8[1m]`), max effort; budget is a no-op (chairman D14). RSI loop runs
+Model: the latest flagship Opus (Claude Code's default; never a model ID), max effort; budget is a no-op (chairman D14). RSI loop runs
 $0/tokenless now (version-drift + brain-pin + eval checks); the Claude half is deferred to
 `CLAUDE_CODE_OAUTH_TOKEN` (D8) — its absence is not a gap.

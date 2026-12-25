@@ -30,7 +30,7 @@ summary: "The gotcha list. Each pitfall is version-pinned where it matters, pair
 
 ---
 
-## P-01 — `.gitignore` that never excluded `.env` (the energy root cause) — **LIVE in this repo**
+## P-01 — `.gitignore` that never excluded `.env` (the energy root cause)
 
 **The trap:** a repo's `.gitignore` doesn't list `.env*`, so the first `git add .` quietly tracks
 real secret files. This is the *exact* root cause of the energy incident — 8 real `.env` files tracked
@@ -48,13 +48,12 @@ grep -qE '(^|\n)\.env' .gitignore && echo "ignored" || echo "NOT IGNORED — vul
 **AVOID:** add `.env*` to `.gitignore` AND keep `!.env.example`. Ship a `.gitignore` template that does
 this by default. [src: ecosystem-00 §1; ecosystem-02 §"what hush should ship"]
 
-**⚠ DOGFOOD — true of hush's OWN repo right now:** `.gitignore` (verified 2026-06-16)
-contains NO `.env*` line. The secrets employee currently has the very hole that caused the fleet's
-flagship leak. Fixing hush's own `.gitignore` is JOB 1's first dogfood task. [verified against repo]
+**⚠ DOGFOOD, fixed:** on 2026-06-16 hush's own `.gitignore` had no `.env*` line, the same hole that caused
+the fleet's flagship leak. It now has `.env*` and `!.env.example`. [verified against repo 2026-12-24]
 
 ---
 
-## P-02 — Inherited / stale `.env.example` (a superset of keys you don't use) — **LIVE in this repo**
+## P-02 — Inherited / stale `.env.example` (a superset of keys you don't use) — **partly fixed in this repo**
 
 **The trap:** copying another repo's `.env.example` drags a stale superset. Devs then "fill in the
 blanks" for keys the repo doesn't even need — and some of those filled values get committed. [src: ecosystem-00 §5]
@@ -68,11 +67,9 @@ blanks" for keys the repo doesn't even need — and some of those filled values 
 consumes, each a placeholder + a one-line comment. [src: ecosystem-00 §2, §5] (tested by
 [[BATTLE-TESTED-SCENARIOS]] S-14)
 
-**⚠ DOGFOOD — true of hush's OWN repo right now:** `.env.example` (verified
-2026-06-16) literally begins `# Energy Platform — Environment Variables` and carries Clerk, Stripe,
-E2B, Ticketmaster, etc. — most of which a secrets employee does not need. *Correct part:* it uses
-placeholders (`sk-ant-...`, `e2b_...`), zero real values. So the value-hygiene is right; the *schema*
-is stale. [verified against repo]
+**⚠ DOGFOOD, partly fixed:** on 2026-06-16 `.env.example` was a copy of another project's file. It now names
+hush and holds only placeholders. The schema is still not exact: it lists `BAO_ADDR`, which no code reads, and it leaves out
+`ANTHROPIC_API_KEY` and `HUSH_JUDGE_MODEL`, which `eval/judge.mjs` reads. [verified against repo 2026-12-24]
 
 ---
 
@@ -409,5 +406,5 @@ store directory.
 1. Before asserting a fix, check whether a **version-pinned** pitfall applies (P-10, P-13, P-14, P-15).
 2. Before calling something "remediated," confirm it isn't a **false-green** (P-06, P-08, P-09).
 3. Before shipping an agent secret path, run the **agent-channel** checks (P-11, P-16, P-17, P-18).
-4. The three ⚠/✅ DOGFOOD entries (P-01, P-02, P-16) are hush's own repo state — fix P-01 and P-02,
-   keep P-16's good pattern.
+4. The three ⚠/✅ DOGFOOD entries (P-01, P-02, P-16) are hush's own repo state: P-01 is fixed, P-02 is partly
+   fixed, and P-16's good pattern stays.

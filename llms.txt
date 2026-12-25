@@ -31,7 +31,7 @@ The capability ladder: `broker (handle, no value) > dynamic short-lived cred > r
   - `hush init [--scanner|--sops|--gitignore|--env-example]`: scaffold what hush ships.
   - `hush env-example [path] [--write]`: generate `.env.example` from the real variable schema.
   - `hush broker <name> [--ttl] [--wrap] [--json]`: return a handle, never a value.
-  - `hush inject -- <cmd>`: run a child process with secrets through a file mount, never a committed `.env`.
+  - `hush inject -- <cmd>`: run a command with the environment it already has. It adds no secret, because hush has no store yet.
   - `hush tool <job>`: recommend the portfolio or layer for a job (never a single price).
   - `hush runs [--view]`: show the redacted run log.
   - `hush --help | --version`

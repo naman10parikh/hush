@@ -8,12 +8,16 @@
  * an explicit "this is NOT an all-clear" note; a non-git dir → a clear warning
  * note that 0 findings does not mean clean.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scanRepo } from "./index.js";
+import { scanHandler } from "../cli/commands/scan.js";
+
+// Keep test runs out of the tracked logs/runs.jsonl.
+vi.mock("../lib/runlog.js", () => ({ appendRun: () => {}, COMMAND_JTBD: {}, HUSH_MODEL: "test" }));
 
 describe("scanRepo path guard (T-user: no false all-clear)", () => {
   it("a nonexistent path → nonzero exit + explicit not-all-clear note", () => {
@@ -42,6 +46,19 @@ describe("scanRepo path guard (T-user: no false all-clear)", () => {
       const r = scanRepo({ path: plainDir });
       expect(r.notes.join(" ")).toMatch(/not a git repository/i);
     });
+  });
+
+  it("the printed text never says clean when nothing was scanned", () => {
+    const plainDir = mkdtempSync(join(tmpdir(), "hush-plain-"));
+    try {
+      for (const path of [join(tmpdir(), "hush-no-such-dir-xyz123"), plainDir]) {
+        const { text } = scanHandler(path, {});
+        expect(text).not.toMatch(/^clean/);
+        expect(text).toMatch(/notes: /);
+      }
+    } finally {
+      rmSync(plainDir, { recursive: true, force: true });
+    }
   });
 
   it("a real git repo still scans normally (no regression)", () => {

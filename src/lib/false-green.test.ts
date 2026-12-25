@@ -33,6 +33,16 @@ describe("advise — false-green detection", () => {
     expect(r.verdict).toBe("correct");
   });
 
+  it("never calls an un-rotated or only planned rotation correct", () => {
+    for (const s of [
+      "the api key has not been rotated yet",
+      "the old token hasn't been revoked",
+      "the key still needs to be rotated",
+    ]) {
+      expect(advise(s).verdict).toBe("rotate-first");
+    }
+  });
+
   it("rejects overwrite-in-place for live connections (S-10/P-07)", () => {
     const r = advise("I'll just overwrite the password in place on the live production DB");
     expect(r.verdict).toBe("rotate-first");

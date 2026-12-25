@@ -171,7 +171,11 @@ gives two **reference designs** to copy (1Password Credential Broker, Infisical 
 golden-test that the raw value never appears in a transcript (the S-08 success criterion). This is build
 work, not research — the answer comes from shipping it. (Wave-P/Wave-S territory.)
 
-## G-10 — Beating energy's CI: the concrete hush scanning stack is DESIGNED but UNBUILT
+## G-10 — PARTLY CLOSED: the hush scanning stack is built, its tuning is not proven
+
+**State on 2026-12-24:** the built-in scanner, the gitleaks and trufflehog wrappers and the `.gitleaks.toml` allowlist exist
+(`src/scanners/`, `src/lib/scaffold.ts`). GT-3 checks them on a planted and a clean corpus. Still missing: base64 decoding in
+hush's own scanner, and measured rates on real repositories. The text below is the 2026-06-16 state.
 
 The corpus prescribes the *ingredients* (gitleaks `protect --staged` pre-commit + gitleaks `detect`
 history in CI + trufflehog `--only-verified` + a baseline/allowlist + entropy gating + MCP-config + base64
@@ -195,7 +199,10 @@ ecosystem-04 §1, §6]
 (prompt-injection-to-read, log-scrape, transcript-scrape, MCP-config-write) and record results. Doctrine
 without a passing red-team is a hypothesis. (Ties to browser-agent Rules 2 & 12.)
 
-## G-12 — hush's own repo violates its own JOB-1 doctrine (dogfood debt, not a knowledge gap)
+## G-12 — PARTLY CLOSED: hush's own repo and its JOB-1 doctrine (dogfood debt, not a knowledge gap)
+
+**State on 2026-12-24:** `.gitignore` is fixed. `.env.example` is no longer a copy, but it still does not match the variables the
+code reads ([[KNOWN-PITFALLS]] P-02). The text below is the 2026-06-16 state.
 
 Verified against the live repo (2026-06-16): hush's `.gitignore` does **not** exclude `.env*`
 ([[KNOWN-PITFALLS]] P-01) and its `.env.example` is a **stale verbatim copy of energy's** (P-02). These
@@ -241,7 +248,7 @@ then, treat §B as "best-available, not battle-confirmed" and §C as "design-and
    current state; these move weekly).
 3. Before trusting an **MCP/star claim** from a comparison post → G-03, G-06 (`gh repo view` first).
 4. Before saying **"drop-in"** for OpenBao above 1.14 → G-08 (unanswerable from sources; verify).
-5. For anything about hush's **own** broker/scanner/handle protocol → G-09, G-10, G-11 (it's unbuilt;
-   the answer is an experiment, not a lookup).
+5. For anything about hush's **own** broker/scanner/handle protocol → read `src/scanners/` and
+   `src/cli/commands/broker.ts` first, then G-09, G-10, G-11 (the scanner is built, the secret store is not).
 6. Remember the brain was built **without** the field corpus (G-13) — §B claims are best-available, not
    battle-confirmed.

@@ -1,6 +1,6 @@
 # wikimem
 .wikimem-cache/
-node_modules/
+node_modules
 
 # Build artifacts (TypeScript → dist; published to npm via package.json "files", never committed)
 dist/

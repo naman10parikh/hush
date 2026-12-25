@@ -84,6 +84,14 @@ const RULES: readonly Rule[] = [
     brain_refs: ["O-04", "S-01", "S-02"],
   },
   {
+    // Not rotated yet, or only planned: never let the bare word "rotated" pass as done.
+    test: /(?:\bnot|\bnever|n['’]t)\s+(?:(?:yet|been|fully)\s+)*(?:rotated|revoked|proven\s+dead|confirmed)\b|\bbe\s+(?:rotated|revoked)\b|\bun-?rotated\b/i,
+    verdict: "rotate-first",
+    false_green: false,
+    doctrine: "The secret is still LIVE. Rotate it at the provider now, prove the old value is dead, then scrub history as hygiene (with consent).",
+    brain_refs: ["O-04", "S-01"],
+  },
+  {
     // already-rotated / proven-dead — the correct end state.
     test: /\b(rotated|revoked|proven\s+dead|confirmed\s+(rotated|dead)|new\s+key\s+(issued|deployed))\b/i,
     verdict: "correct",
