@@ -37,6 +37,7 @@ PLANTED_KEY='sk-ant-api03-DUMMYXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX'
 # Plant a dummy secret (NOT a real key) into a throwaway repo's history — the
 # realistic "leaked .env committed" case. mktemp keeps each run isolated.
 plant_repo() {
+  set -e # bash turns it off inside $(...), and a failed mktemp would leave git in the caller's repository
   local dir
   dir="$(mktemp -d)"
   git -C "$dir" init -q
@@ -50,6 +51,7 @@ plant_repo() {
 }
 
 clean_repo() {
+  set -e # as in plant_repo
   local dir
   dir="$(mktemp -d)"
   git -C "$dir" init -q
@@ -104,6 +106,7 @@ run_once() {
 printf 'hush acceptance test (PLAN §5) — pass^%s, \$0/offline\n' "$K"
 printf 'hush bin: %s\n' "$HUSH_BIN"
 [ -f "$HUSH_BIN" ] || fail "hush binary not found at $HUSH_BIN (run pnpm build first)"
+[[ "$K" =~ ^0*[1-9][0-9]*$ ]] || fail "ACCEPT_K must be a whole number of 1 or more, not '$K'"
 
 for i in $(seq 1 "$K"); do
   run_once "$i"

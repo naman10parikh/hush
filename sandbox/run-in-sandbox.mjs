@@ -33,8 +33,14 @@ async function boot() {
     if (err instanceof CommandExitError) return err.exitCode;
     throw err;
   } finally {
-    await sandbox.kill();
-    console.log("sandbox: killed");
+    // A throw here would replace the test's own result.
+    try {
+      await sandbox.kill();
+      console.log("sandbox: killed");
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      console.error(`sandbox: could not kill ${sandbox.sandboxId}, so it may be billed until its 5 minute limit: ${why}`);
+    }
   }
 }
 
@@ -47,6 +53,7 @@ async function main() {
   if (args.includes("--build-template")) {
     const built = spawnSync("e2b", ["template", "build", "--dockerfile", "sandbox/Dockerfile", "--name", TEMPLATE],
       { stdio: "inherit" });
+    if (built.error) throw new Error(`could not run the e2b command (is the E2B CLI installed?): ${built.error.message}`);
     if (built.status !== 0) return built.status ?? 1;
   }
   if (args.includes("--boot")) {
