@@ -106,13 +106,13 @@ cited_anchor() {
     local line_content="${line_data#*:}"
     local line_score=0
     for term in "${TERMS[@]}"; do
-      echo "$line_content" | grep -qi "$term" 2>/dev/null && line_score=$((line_score + 1))
+      echo "$line_content" | grep -qiF -e "$term" 2>/dev/null && line_score=$((line_score + 1))
     done
     if [ "$line_score" -gt "$best_score" ]; then
       best_score=$line_score
       best_line=$line_num
     fi
-  done < <(grep -niE "${TERMS[0]}" "$file" 2>/dev/null | head -40)
+  done < <(grep -niF -e "${TERMS[0]}" "$file" 2>/dev/null | head -40)
   [ "$best_line" -eq 0 ] && best_line=1
 
   # Closest anchor at/above the best line (widen the window upward — anchors head their section).
@@ -170,7 +170,7 @@ score_file() {
   for term in "${TERMS[@]}"; do
     # Case-insensitive match count
     local hits
-    hits=$(grep -ci "$term" "$file" 2>/dev/null | tr -d '[:space:]' || true)
+    hits=$(grep -ciF -e "$term" "$file" 2>/dev/null | tr -d '[:space:]' || true)
     hits=${hits:-0}
     [ -z "$hits" ] && hits=0
     total_hits=$((total_hits + hits))
@@ -194,7 +194,7 @@ extract_context() {
     local line_score=0
 
     for term in "${TERMS[@]}"; do
-      if echo "$line_content" | grep -qi "$term" 2>/dev/null; then
+      if echo "$line_content" | grep -qiF -e "$term" 2>/dev/null; then
         line_score=$((line_score + 1))
       fi
     done
@@ -203,7 +203,7 @@ extract_context() {
       best_score=$line_score
       best_line=$line_num
     fi
-  done < <(grep -ni "${TERMS[0]}" "$file" 2>/dev/null | head -20)
+  done < <(grep -niF -e "${TERMS[0]}" "$file" 2>/dev/null | head -20)
 
   if [ "$best_line" -gt 0 ]; then
     local start=$((best_line - context_lines))
