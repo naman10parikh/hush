@@ -17,7 +17,7 @@ const ENV_REFS: readonly RegExp[] = [
   /process\.env\.([A-Z][A-Z0-9_]*)/g,
   /process\.env\[["']([A-Z][A-Z0-9_]*)["']\]/g,
   /import\.meta\.env\.([A-Z][A-Z0-9_]*)/g,
-  /os\.environ(?:\.get)?\(["']([A-Z][A-Z0-9_]*)["']\)/g,
+  /os\.(?:environ(?:\.get\(|\[)|getenv\()\s*["']([A-Z][A-Z0-9_]*)["']/g,
 ];
 
 const SOURCE_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|py)$/;

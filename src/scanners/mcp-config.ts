@@ -68,7 +68,8 @@ export function scanMcpConfig(repoPath: string): McpConfigResult {
         {
           rule: "mcp-config-unparseable",
           file: ".mcp.json",
-          redacted_snippet: `could not parse: ${err instanceof Error ? err.message : String(err)}`,
+          // A SyntaxError message quotes the file around the mistake, which can be the secret (O-09).
+          redacted_snippet: `could not parse: ${err instanceof SyntaxError ? "not valid JSON" : err instanceof Error ? err.message : String(err)}`,
           source: "working-tree",
         },
       ],
