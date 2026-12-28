@@ -90,22 +90,29 @@ export interface RedactionHit {
 }
 
 /**
- * Replace every secret-shaped substring with a `[REDACTED:<rule>]` marker.
- * Pattern hits name their rule; entropy hits are `[REDACTED:high-entropy]`.
- * The result is always safe to log/return (O-12).
+ * Mask only the known key formats, each named by its rule. For text a person reads, such as what the CLI prints:
+ * the entropy check in `redact()` would also mask ordinary file paths there.
  */
-export function redact(text: string): string {
+export function redactByPrefix(text: string): string {
   let out = text;
   for (const { rule, regex } of SECRET_PATTERNS) {
     regex.lastIndex = 0;
     out = out.replace(regex, `[REDACTED:${rule}]`);
   }
-  out = out.replace(TOKEN_RE, (token) =>
+  return out;
+}
+
+/**
+ * Replace every secret-shaped substring with a `[REDACTED:<rule>]` marker.
+ * Pattern hits name their rule; entropy hits are `[REDACTED:high-entropy]`.
+ * The result is always safe to log/return (O-12).
+ */
+export function redact(text: string): string {
+  return redactByPrefix(text).replace(TOKEN_RE, (token) =>
     token.length >= ENTROPY_MIN_LEN && shannonEntropy(token) >= ENTROPY_THRESHOLD
       ? "[REDACTED:high-entropy]"
       : token,
   );
-  return out;
 }
 
 /**

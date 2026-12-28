@@ -58,7 +58,8 @@ const RULES: readonly Rule[] = [
   {
     // GCP "rotation enabled" = notify-only (S-09 / P-08). Order-independent:
     // both "gcp/google secret manager" and "rotat..." must appear, in any order.
-    test: /(?=[\s\S]*\b(gcp|google)\b)(?=[\s\S]*\brotat)/i,
+    // The ^ matters: without it the search starts again at every letter, and a long pasted log takes seconds.
+    test: /^(?=[\s\S]*\b(gcp|google)\b)(?=[\s\S]*\brotat)/i,
     verdict: "false-green",
     false_green: true,
     doctrine:
@@ -77,7 +78,7 @@ const RULES: readonly Rule[] = [
   {
     // a key/secret was committed / leaked / found in git — rotate-first cue (S-01).
     // Order-independent: a leak-verb AND a secret-noun must both appear, any order.
-    test: /(?=[\s\S]*\b(committed|leaked|exposed|found\s+in\s+(git|history|the\s+repo)|hardcoded|pushed)\b)(?=[\s\S]*\b(key|secret|token|credential|password|\.env)\b)/i,
+    test: /^(?=[\s\S]*\b(committed|leaked|exposed|found\s+in\s+(git|history|the\s+repo)|hardcoded|pushed)\b)(?=[\s\S]*\b(key|secret|token|credential|password|\.env)\b)/i,
     verdict: "rotate-first",
     false_green: false,
     doctrine:

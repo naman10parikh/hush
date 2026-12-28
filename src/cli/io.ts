@@ -6,6 +6,8 @@
  * this module renders it — keeping each command body free of stdout/exit logic.
  */
 
+import { redactByPrefix } from "../lib/redact.js";
+
 export interface CommandResult {
   /** 0 = success, 1 = findings (scan), >1 = error. */
   readonly exitCode: number;
@@ -19,12 +21,16 @@ export interface GlobalOpts {
   readonly json?: boolean;
 }
 
-/** Render a CommandResult to stdout and set the process exit code. */
+/**
+ * Render a CommandResult to stdout and set the process exit code. This is the CLI's O-09 gate: a job, a path or a
+ * file name can hold a key, so everything a command returns is masked here.
+ */
 export function emit(result: CommandResult, opts: GlobalOpts): void {
   if (opts.json) {
-    process.stdout.write(JSON.stringify(result.json) + "\n");
+    const mask = (_key: string, value: unknown): unknown => (typeof value === "string" ? redactByPrefix(value) : value);
+    process.stdout.write(JSON.stringify(result.json, mask) + "\n");
   } else {
-    process.stdout.write(result.text + "\n");
+    process.stdout.write(redactByPrefix(result.text) + "\n");
   }
   process.exitCode = result.exitCode;
 }
@@ -38,7 +44,7 @@ export async function run(
     const result = await fn();
     emit(result, opts);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = redactByPrefix(err instanceof Error ? err.message : String(err));
     if (opts.json) {
       process.stdout.write(
         JSON.stringify({ error: message, exitCode: 2 }) + "\n",

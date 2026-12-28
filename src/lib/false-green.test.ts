@@ -43,6 +43,12 @@ describe("advise — false-green detection", () => {
     }
   });
 
+  it("answers a long pasted log at once", () => {
+    const started = performance.now();
+    expect(advise("step 12 of 40 finished without a problem\n".repeat(2500)).verdict).toBe("needs-context");
+    expect(performance.now() - started).toBeLessThan(2000); // 100 KB took 20 seconds
+  });
+
   it("rejects overwrite-in-place for live connections (S-10/P-07)", () => {
     const r = advise("I'll just overwrite the password in place on the live production DB");
     expect(r.verdict).toBe("rotate-first");

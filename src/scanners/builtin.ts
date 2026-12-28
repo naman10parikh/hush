@@ -69,10 +69,10 @@ function isGitRepo(cwd: string): boolean {
  * git HISTORY is the leaked-then-removed case (S-02) and is always reported,
  * which is why the acceptance test plants its key with `--history`.
  */
-const DUMMY_VALUE = /DUMMY|EXAMPLE|PLACEHOLDER|CHANGEME|REDACTED|XXXXXXXX|YOUR[_-]?KEY|FAKE|\bSAMPLE\b/i;
+const DUMMY_VALUE = /DUMMY|EXAMPLE|PLACEHOLDER|CHANGEME|REPLACE|REDACTED|XXXXXXXX|YOUR(?:[_-]|KEY)|FAKE|\bSAMPLE\b/i;
 
 /** Scan one blob of text; return findings tagging each match with its rule. */
-function scanText(
+export function scanText(
   text: string,
   file: string,
   source: Finding["source"],
@@ -217,14 +217,27 @@ export function builtinScan(
   let scannedHistory = false;
   if (opts.history && repo) {
     try {
-      const patch = git(["log", "-p", "--all", "--no-color"], cwd);
-      // Only scan added lines ('+') to avoid double-counting and metadata noise.
-      const added = patch
-        .split("\n")
-        .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-        .map((l) => l.slice(1))
-        .join("\n");
-      findings.push(...scanText(added, "<git-history>", "history"));
+      // --all reaches only the newest stash, so each one is named. The [h] makes it a pattern: no stash is no error.
+      const stashes = git(["rev-list", "-g", "--glob=refs/stas[h]"], cwd).split("\n").filter(Boolean);
+      // git log -p alone prints nothing for a merge or a stash, so --cc adds the lines they brought in themselves.
+      // They go first: gitleaks never reads them, so they must count even when the rest is over the buffer.
+      for (const part of ["--merges", "--no-merges"]) {
+        // A user's own git config can hide the first commit.
+        const log = ["-c", "log.showRoot=true", "log", "-p", "--cc", part, "--all", "--no-color", ...stashes];
+        // Only scan added lines ('+') to avoid double-counting and metadata noise. `+++` names a file only above the
+        // first @@. Below it, it is an added line that itself starts with `++`.
+        let inHunk = false;
+        const added = git(log, cwd)
+          .split("\n")
+          .filter((l) => {
+            if (l.startsWith("diff --")) inHunk = false;
+            else if (l.startsWith("@@")) inHunk = true;
+            return inHunk && l.startsWith("+");
+          })
+          .map((l) => l.slice(1))
+          .join("\n");
+        findings.push(...scanText(added, "<git-history>", "history"));
+      }
       scannedHistory = true;
     } catch {
       // Intentionally silent: history scan best-effort (shallow clone / no commits).
