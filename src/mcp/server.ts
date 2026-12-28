@@ -18,7 +18,6 @@
  * field, no secret-shaped string ever leaves this surface. stdout is the JSON-RPC
  * channel ONLY; all diagnostics go to stderr so the protocol stream stays clean.
  */
-import { createInterface } from "node:readline";
 import { redactByPrefix } from "../lib/redact.js";
 import { HUSH_VERSION } from "../version.js";
 import { TOOL_DESCRIPTORS, callTool, redactResult } from "./tools.js";
@@ -137,8 +136,7 @@ function handle(req: JsonRpcRequest): void {
 
 /** Read newline-delimited JSON-RPC from stdin; one request per line. */
 function main(): void {
-  const rl = createInterface({ input: process.stdin, terminal: false });
-  rl.on("line", (line) => {
+  const onLine = (line: string): void => {
     const trimmed = line.trim();
     if (trimmed.length === 0) return;
     let req: JsonRpcRequest;
@@ -155,8 +153,19 @@ function main(): void {
       return;
     }
     handle(req);
+  };
+  // Not node:readline: it also ends a line at U+2028 and U+2029, which JSON allows inside a text.
+  let rest = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk: string) => {
+    const lines = (rest + chunk).split("\n");
+    rest = lines.pop() ?? "";
+    lines.forEach(onLine);
   });
-  rl.on("close", () => process.exit(0));
+  process.stdin.on("end", () => {
+    onLine(rest);
+    process.exit(0);
+  });
 }
 
 main();
