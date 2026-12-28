@@ -35,3 +35,8 @@ it("masks every key format the shared redactor knows", () => {
   const got = redactPayload(FAKES.map((key) => ({ query: `is ${key} safe?` })));
   expect(got).toEqual(FAKES.map(() => ({ query: "is [REDACTED] safe?" })));
 });
+
+it("leaves ordinary words with sk- in them alone, as the shared redactor does", () => {
+  const query = "risk-characterization and task-responsibilities";
+  expect(redactPayload({ query })).toEqual({ query });
+});

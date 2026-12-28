@@ -80,14 +80,40 @@ it("a history scan finds a key that any commit added (S-02), a merge or a stash 
   const lines = list(1000, (i) => around(newKey(), `#${i}#`));
   // By parents: the first commit, a plain one, a merge, one with three as a stash has, and one that deletes the file.
   const commits = [[], [1], [1, 2], [1, 2, 3], [4]].map((parents, n) => {
-    const text = lines.filter((_, i) => i % 4 === n).join("\n");
+    const text = lines.filter((_, i) => i % 5 === n).join("\n");
+    const message = lines.filter((_, i) => n === 4 && i % 5 === n).join("\n"); // the last commit has its lines in its message
     const from = parents.map((p, i) => `${i ? "merge" : "from"} :${p}\n`).join("");
-    const file = text ? `M 100644 inline a.txt\ndata ${Buffer.byteLength(text)}\n${text}\n` : "deleteall\n";
-    return `commit refs/heads/main\nmark :${n + 1}\ncommitter t <t@hush.local> 0 +0000\ndata 0\n${from}${file}`;
+    const file = text && !message ? `M 100644 inline a.txt\ndata ${Buffer.byteLength(text)}\n${text}\n` : "deleteall\n";
+    return `commit refs/heads/main\nmark :${n + 1}\ncommitter t <t@hush.local> 0 +0000\ndata ${Buffer.byteLength(message)}\n${message}\n${from}${file}`;
   });
   git(["fast-import", "--quiet"], commits.join(""));
   const found = new Set(builtinScan(dir, { history: true }).findings.map((f) => /#(\d+)#/.exec(f.redacted_snippet)?.[1]));
   expect(lines.filter((_, i) => !found.has(String(i))).slice(0, 5)).toEqual([]);
+});
+
+it("a scan finds a key in any file it calls read, whatever wrote the file and however large it is", () => {
+  const ways: ((text: string) => Buffer)[] = [
+    (text) => Buffer.from(text),
+    (text) => Buffer.from(`\u{feff}${text}`),
+    (text) => Buffer.from(`\u{feff}${text}`, "utf16le"), // Windows PowerShell
+    (text) => Buffer.from(`\u{feff}${text}`, "utf16le").swap16(),
+    (text) => Buffer.from(text, "utf16le"),
+    (text) => Buffer.from(text, "latin1"),
+  ];
+  const files = join(dir, "files");
+  mkdirSync(files);
+  const wrote = list(1000, (i) => {
+    const [way, long] = [rnd(ways.length), rnd(200) === 0];
+    const filler = long ? "an ordinary line of a log\n".repeat(50_000) : "";
+    writeFileSync(join(files, `${i}.txt`), ways[way]!(`${filler}${around(newKey())}\n`));
+    return { i, way, long };
+  });
+  const { findings, unread } = builtinScan(files);
+  const found = new Set(findings.map((f) => f.file));
+  expect(wrote.filter(({ i }) => !found.has(`${i}.txt`)).slice(0, 5)).toEqual([]);
+  expect(wrote.filter(({ long }) => long).length).toBeGreaterThan(2);
+  expect(unread).toEqual([]);
+  rmSync(files, { recursive: true });
 });
 
 it("a yes from doctor is true: git judges .gitignore, the generator knows the rest", () => {

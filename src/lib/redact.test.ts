@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   redact,
+  redactByPrefix,
   containsSecret,
   stripUrlQuery,
   sanitize,
@@ -23,6 +24,30 @@ describe("redact", () => {
 
   it("does not redact ordinary text", () => {
     expect(redact("password = \"password\"")).toBe("password = \"password\"");
+  });
+});
+
+describe("known key formats", () => {
+  it("leaves ordinary words with sk- in them alone, and still masks a key glued to a word", () => {
+    const words = "risk-characterization, task-responsibilities and disk-virtualizationlayer";
+    expect(redactByPrefix(words)).toBe(words);
+    const body = "Ab3dE5gH7jK9mN1pQ3";
+    expect(redactByPrefix(`ask-${body} task-${body.toLowerCase()} ${["sk", "abcdefghijklmnopqrst"].join("-")}`)).toBe(
+      "a[REDACTED:openai-api-key] ta[REDACTED:openai-api-key] [REDACTED:openai-api-key]",
+    );
+  });
+
+  it("masks a token right after other eyJ text", () => {
+    const token = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0In0", "c2lnbmF0dXJlLWJ5dGVz"].join(".");
+    expect(redactByPrefix(`Bearer%20${token}`)).toBe("Bearer%20[REDACTED:jwt]");
+    expect(redactByPrefix(`eyJ.eyJeyJ ${"eyJ".repeat(500)}${token}`)).toBe("eyJ.eyJeyJ [REDACTED:jwt]");
+  });
+
+  it.each(["eyJ", "eyJabc_", ["sk", "proj", ""].join("-")])("reads a long text of %s quickly", (part) => {
+    const text = part.repeat(Math.ceil(300_000 / part.length));
+    const started = performance.now();
+    expect(redactByPrefix(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(5000); // it took a minute or more
   });
 });
 

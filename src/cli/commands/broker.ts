@@ -8,23 +8,13 @@
  */
 import type { Command } from "commander";
 import { run, type CommandResult } from "../io.js";
-import { safeSecretName } from "../../lib/guard.js";
+import { parseTtlMs, safeSecretName } from "../../lib/guard.js";
 import { appendRun, COMMAND_JTBD, HUSH_MODEL } from "../../lib/runlog.js";
 
 export interface BrokerOpts {
   readonly ttl?: string;
   readonly wrap?: boolean;
   readonly json?: boolean;
-}
-
-/** Parse a TTL like "5m"/"1h"/"30s" into milliseconds (default 5m). */
-function parseTtlMs(ttl: string | undefined): number {
-  if (!ttl) return 5 * 60_000;
-  const m = /^(\d+)\s*(s|m|h)$/.exec(ttl.trim());
-  if (!m) return 5 * 60_000;
-  const n = Number(m[1]);
-  const unit = m[2];
-  return unit === "s" ? n * 1000 : unit === "h" ? n * 3_600_000 : n * 60_000;
 }
 
 export function brokerHandler(name: string, opts: BrokerOpts): CommandResult {
@@ -55,7 +45,7 @@ export function register(program: Command): void {
     .command("broker")
     .description("return a short-TTL handle for a secret (never the value, O-09)")
     .argument("<secret-name>", "the secret name (alphanumeric/_/- only, P-18)")
-    .option("--ttl <duration>", "handle time-to-live (e.g. 5m, 1h)")
+    .option("--ttl <duration>", "handle time-to-live, in s, m or h (e.g. 30s, 5m, 1h)")
     .option("--wrap", "response-wrap the handle (single-use)")
     .option("--json", "machine-readable output")
     .action((name: string, opts: BrokerOpts) => run(() => brokerHandler(name, opts), opts));
