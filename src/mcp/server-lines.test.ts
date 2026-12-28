@@ -39,3 +39,18 @@ it("masks a key in the name of an unknown resource or method", async () => {
     expect(answer).not.toContain(key);
   }
 });
+
+// Last: it ends the input.
+it("leaves only once the last answer is sent", async () => {
+  const exit = vi.spyOn(process, "exit").mockImplementation((() => undefined) as never);
+  let sent: unknown;
+  vi.mocked(process.stdout.write).mockImplementation((_chunk: unknown, callback?: unknown) => {
+    sent = callback;
+    return true;
+  });
+  stdin.end('{"id":5,"method":"tools/list"}');
+  await vi.waitFor(() => expect(sent).toBeTypeOf("function"));
+  expect(exit).not.toHaveBeenCalled();
+  (sent as () => void)();
+  expect(exit).toHaveBeenCalledWith(0);
+});
