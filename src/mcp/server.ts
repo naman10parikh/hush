@@ -19,6 +19,7 @@
  * channel ONLY; all diagnostics go to stderr so the protocol stream stays clean.
  */
 import { createInterface } from "node:readline";
+import { redactByPrefix } from "../lib/redact.js";
 import { HUSH_VERSION } from "../version.js";
 import { TOOL_DESCRIPTORS, callTool, redactResult } from "./tools.js";
 import { listResources, readResource } from "./resources.js";
@@ -42,8 +43,9 @@ function reply(id: string | number | null, result: unknown): void {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
 }
 
-/** Write a JSON-RPC error response line. */
-function replyError(id: string | number | null, error: JsonRpcError): void {
+/** Write a JSON-RPC error response line. The message can quote the request, so it is masked too (O-09). */
+function replyError(id: string | number | null, { code, message }: JsonRpcError): void {
+  const error = { code, message: redactByPrefix(message) };
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, error }) + "\n");
 }
 
@@ -145,6 +147,11 @@ function main(): void {
     } catch {
       // A non-JSON line cannot carry an id — emit a parse error with null id.
       replyError(null, { code: -32700, message: "parse error" });
+      return;
+    }
+    // `null`, a number or a list is JSON but not a request, and reading the id of `null` stopped the server.
+    if (req === null || typeof req !== "object" || Array.isArray(req)) {
+      replyError(null, { code: -32600, message: "invalid request" });
       return;
     }
     handle(req);

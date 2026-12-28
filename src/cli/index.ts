@@ -7,9 +7,11 @@
  * The `--help`/`--version` surfaces are commander built-ins (the "12th" surface).
  *
  * HARD invariant (brain O-09): no command ever returns or prints a raw secret
- * value — only handles, verdicts, and redacted findings. Enforced in the bodies.
+ * value — only handles, verdicts, and redacted findings. Enforced in the bodies,
+ * and again in io.ts, where everything they return is printed.
  */
 import { Command } from "commander";
+import { redactByPrefix } from "../lib/redact.js";
 import { HUSH_VERSION } from "../version.js";
 
 import { register as registerScan } from "./commands/scan.js";
@@ -33,6 +35,8 @@ export function buildProgram(): Command {
         "Returns handles, never values.",
     )
     .version(HUSH_VERSION, "-v, --version", "print the hush version")
+    // A usage error quotes what was typed, and that can be a key (O-09).
+    .configureOutput({ writeErr: (text) => process.stderr.write(redactByPrefix(text)) })
     .showHelpAfterError("(run `hush --help` for the command tree)");
 
   registerScan(program);

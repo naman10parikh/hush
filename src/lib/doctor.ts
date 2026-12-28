@@ -8,19 +8,20 @@
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { scanText } from "../scanners/builtin.js";
 import { scanMcpConfig } from "../scanners/mcp-config.js";
 import { GITLEAKS_PINNED_VERSION } from "../scanners/gitleaks.js";
 
 export interface DoctorReport {
   /** .gitignore excludes .env* AND keeps !.env.example (O-01/P-01). */
   readonly gitignore_ok: boolean;
-  /** .env.example exists and is NOT a stale superset (no foreign-product keys, O-02). */
+  /** .env.example exists, is NOT a stale superset (no foreign-product keys, O-02), and holds no real key (S-14). */
   readonly env_example_schema_only: boolean;
   /** .mcp.json uses ${VAR} refs, no literal secret (P-16). */
   readonly mcp_refs_ok: boolean;
   /** a scanner config (.gitleaks.toml / .pre-commit-config.yaml) is present. */
   readonly scanners_present: boolean;
-  /** .sops.yaml lists ≥2 recipients (break-glass, O-07/S-04). */
+  /** every rule in .sops.yaml lists ≥2 recipients (break-glass, O-07/S-04). */
   readonly sops_breakglass: boolean;
   /** 0..1 hygiene score (fraction of checks passed). */
   readonly score: number;
@@ -37,13 +38,30 @@ function read(path: string): string | null {
   }
 }
 
+/**
+ * What git does with `name`: the last line that matches it wins, and an indented line is about another name.
+ * `[ab]` is read as any one character and `\x` as x. That is loose, so such a line never brings the `hoped` answer.
+ */
+function gitIgnores(gitignore: string, name: string, hoped: boolean): boolean {
+  let ignored = false;
+  for (const line of gitignore.replace(/^\u{feff}/u, "").split(/\r?\n/)) {
+    if (line.startsWith("#") || line.length > 300) continue; // a line that long is not about a short name
+    const [, keep, glob = ""] = /^(!?)\/?(?:\*\*\/)*(.*?) *$/.exec(line) ?? [];
+    const loose = glob.replace(/\[[!^]?\]?[^\]]*\]+/g, "?").replace(/\\(.)/g, "$1");
+    if (!glob || (loose !== glob && (keep === "") === hoped)) continue;
+    const pattern = loose.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*+/g, ".*").replace(/\?/g, ".");
+    if (new RegExp(`^${pattern}$`).test(name)) ignored = keep === "";
+  }
+  return ignored;
+}
+
 function checkGitignore(repo: string): boolean {
   const gi = read(join(repo, ".gitignore"));
   if (!gi) return false;
   // Whole line only: `.env.local` or `.env*.local` does not ignore `.env` itself.
   const ignoresEnv = /^\s*\.env\*?\s*$/m.test(gi);
   const keepsExample = /(^|\n)\s*!\.env\.example\b/.test(gi);
-  return ignoresEnv && keepsExample;
+  return ignoresEnv && keepsExample && gitIgnores(gi, ".env", true) && !gitIgnores(gi, ".env.example", false);
 }
 
 // Foreign-product keys that betray a copied/stale .env.example (S-14 / P-02).
@@ -52,9 +70,10 @@ const STALE_MARKERS = /\b(Clerk|Ticketmaster|Stripe|Supabase|Twilio|WhatsApp|Dis
 function checkEnvExample(repo: string): boolean {
   const ex = read(join(repo, ".env.example"));
   if (!ex) return false;
-  // Schema-only = exists, has at least one VAR= line, and carries no stale superset markers.
+  // Schema-only = exists, has at least one VAR= line, carries no stale superset markers, and holds no real key (S-14).
+  // A key filled in here is committed with the schema, and `hush scan` skips example files.
   const hasVars = /^[A-Z][A-Z0-9_]*=/m.test(ex);
-  return hasVars && !STALE_MARKERS.test(ex);
+  return hasVars && !STALE_MARKERS.test(ex) && scanText(ex, ".env.example", "working-tree").length === 0;
 }
 
 // A pre-commit or CI file counts only when it names a secret scanner, not a formatter alone.
@@ -69,15 +88,28 @@ function checkScanners(repo: string): boolean {
   );
 }
 
+/** sops encrypts a file for one rule only, the first whose path matches, so each rule is read on its own. */
+function creationRules(body: string): string[] {
+  const list = body.split(/^creation_rules:.*$/m)[1]?.split(/^[^\s-]/m)[0] ?? "";
+  const indent = /^ *(?=-\s)/m.exec(list)?.[0] ?? "";
+  const rules = list.split(new RegExp(`^${indent}-\\s`, "m")).slice(1);
+  return rules.length > 0 ? rules : [body];
+}
+
 function checkSopsBreakglass(repo: string): boolean {
   const sops = read(join(repo, ".sops.yaml"));
   if (!sops) return false;
   // ≥2 DIFFERENT recipient keys (e.g. an age: alongside a kms:, or two age recipients).
   // The same key under two rules, or a key in a comment, is not a second recipient.
   const body = sops.replace(/(^|\s)#.*$/gm, "$1");
-  const ageCount = new Set(body.match(/age1[0-9a-z]+/g) ?? []).size;
-  const hasKms = /kms:|gcp_kms:|azure_keyvault:/i.test(body);
-  return ageCount >= 2 || (ageCount >= 1 && hasKms);
+  // A key is often named once and reused: `&admin age1...` at the top, then `*admin` in each rule.
+  const named = new Map([...body.matchAll(/&([\w-]+)[ \t]+(\S.*)/g)].map((m) => [m[1], m[2]]));
+  const rules = creationRules(body.replace(/\*([\w-]+)/g, (_alias, name: string) => named.get(name) ?? ""));
+  return rules.every((rule) => {
+    const ageCount = new Set(rule.match(/age1[0-9a-z]+/g) ?? []).size;
+    const hasKms = /kms:|gcp_kms:|azure_keyvault:/i.test(rule);
+    return ageCount >= 2 || (ageCount >= 1 && hasKms);
+  });
 }
 
 /** Run the full wiring report for `repoPath`. */
@@ -108,7 +140,7 @@ export function doctor(repoPath: string): DoctorReport {
   if (!gitignore_ok)
     gaps.push(".gitignore does not exclude .env* with !.env.example (O-01/P-01)");
   if (!env_example_schema_only)
-    gaps.push(".env.example is missing or a stale superset — generate from real schema (S-14/P-02)");
+    gaps.push(".env.example is missing, a stale superset, or holds a real key (rotate it first, O-04) — generate from real schema (S-14/P-02)");
   if (!mcp_refs_ok)
     gaps.push(".mcp.json contains a literal secret (use ${VAR} refs) (P-16)");
   if (!scanners_present)
