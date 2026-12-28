@@ -68,6 +68,12 @@ export function scanRepo(req: ScanRequest): ScanReport {
     );
   }
 
+  if (builtin.unread.length > 0) {
+    notes.push(
+      `${builtin.unread.length} file(s) could not be read or are over 50 MB, so they were not scanned (this is NOT an all-clear): ${builtin.unread.slice(0, 5).join(", ")}${builtin.unread.length > 5 ? ", ..." : ""}`,
+    );
+  }
+
   // 2) gitleaks (preferred) — protect for staged, detect otherwise.
   const gl = gitleaksScan(req.path, req.staged ? "protect" : "detect");
   findings.push(...gl.findings);
@@ -108,7 +114,7 @@ export function scanRepo(req: ScanRequest): ScanReport {
 
   return {
     findings: merged,
-    exitCode: merged.length > 0 ? 1 : historyMissed ? 2 : 0,
+    exitCode: merged.length > 0 ? 1 : historyMissed || builtin.unread.length > 0 ? 2 : 0,
     scanners: {
       builtin: builtin.scanned_working_tree,
       gitleaks: gl.available,

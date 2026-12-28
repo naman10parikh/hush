@@ -46,7 +46,7 @@ The main flow scans a repository: `hush scan . --history`.
 1. [bin/hush](../bin/hush) loads `dist/cli/index.js`. Without a build it exits with code 127 and asks you to run `pnpm build`.
 2. [src/cli/index.ts](../src/cli/index.ts) parses the arguments with commander and calls `scanHandler` in [src/cli/commands/scan.ts](../src/cli/commands/scan.ts).
 3. `scanRepo` in [src/scanners/index.ts](../src/scanners/index.ts) first checks the path. A missing path exits with code 2 and says nothing was scanned.
-4. The built-in scanner reads every git-tracked file, plus untracked files that git does not ignore. With `--history`, it also reads `git log -p --cc --all`, so merges and stashes count too.
+4. The built-in scanner reads every git-tracked file, plus untracked files that git does not ignore. With `--history`, it also reads the commit messages and `git log -p --cc --all`, so merges and stashes count too.
 5. It skips example, schema, fixture and test files, because they carry dummy values. A folder that is not a git repository is reported as not scanned.
 6. [src/scanners/gitleaks.ts](../src/scanners/gitleaks.ts) runs `gitleaks detect`, or `gitleaks protect` with `--staged`, when gitleaks is installed.
 7. With `--verify`, [src/scanners/trufflehog.ts](../src/scanners/trufflehog.ts) runs trufflehog to keep only findings that still work.

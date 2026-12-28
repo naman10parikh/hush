@@ -35,15 +35,29 @@ export interface Finding {
  */
 const ALLOWLIST_FILE =
   /(\.example|\.sample|\.template|\.schema|\.defaults)$|(^|\/)(fixtures?|testdata)\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
-/** Skip obviously-binary or oversized files (perf + FP). */
-const MAX_FILE_BYTES = 1_000_000;
+/** A binary file over the first size is skipped. Any file over the second is not read, and the scan says so. */
+const MAX_BINARY_BYTES = 1_000_000;
+const MAX_FILE_BYTES = 50_000_000;
+/** A longer line is not quoted in a finding: masking it again for each match would take minutes. */
+const MAX_QUOTED_LINE = 10_000;
+
+function gitBytes(args: readonly string[], cwd: string): Buffer {
+  return execFileSync("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 });
+}
 
 function git(args: readonly string[], cwd: string): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  return gitBytes(args, cwd).toString("utf8");
+}
+
+/**
+ * The text of a file, or null for a large binary one. Windows PowerShell writes UTF-16, which is ASCII with a zero byte
+ * beside each letter. Without the zero bytes the key patterns match it, with or without a byte order mark.
+ */
+function fileText(bytes: Buffer): string | null {
+  const mark = bytes.length > 1 ? bytes.readUInt16BE(0) : 0;
+  const isUtf16 = mark === 0xfffe || mark === 0xfeff;
+  if (bytes.length > MAX_BINARY_BYTES && !isUtf16 && bytes.subarray(0, 8000).includes(0)) return null;
+  return bytes.toString("utf8").replace(/\0/g, "");
 }
 
 function isGitRepo(cwd: string): boolean {
@@ -99,13 +113,14 @@ export function scanText(
       const lineStart = text.lastIndexOf("\n", m.index) + 1;
       const lineEnd = text.indexOf("\n", m.index);
       const line = text.slice(lineStart, lineEnd === -1 ? undefined : lineEnd);
-      const key = `${rule}:${file}:${redact(line)}`;
+      const masked = line.length > MAX_QUOTED_LINE ? `[REDACTED:${rule}] in a very long line` : redact(line);
+      const key = `${rule}:${file}:${masked}`;
       if (!seen.has(key)) {
         seen.add(key);
         found.push({
           rule,
           file,
-          redacted_snippet: redact(line).trim().slice(0, 200),
+          redacted_snippet: masked.trim().slice(0, 200),
           source,
         });
       }
@@ -159,6 +174,8 @@ export interface BuiltinScanResult {
   readonly scanned_history: boolean;
   /** Count of untracked-but-not-gitignored files that were scanned (about-to-commit surface). */
   readonly scanned_untracked_count: number;
+  /** Files that are there but were not read: no permission, or over the size limit. */
+  readonly unread: readonly string[];
 }
 
 /**
@@ -181,16 +198,24 @@ export function builtinScan(
   const files = repo ? trackedFiles(cwd) : null;
   const untracked = repo ? untrackedNonIgnoredFiles(cwd) : null;
   let scannedUntracked = 0;
+  const unread: string[] = [];
   const scanFile = (rel: string, source: Finding["source"]): void => {
     if (ALLOWLIST_FILE.test(rel)) return;
     const full = join(cwd, rel);
     try {
-      if (statSync(full).size > MAX_FILE_BYTES) return;
-      const text = readFileSync(full, "utf8");
+      const st = statSync(full);
+      if (!st.isFile()) return; // a submodule, or a link to a folder
+      if (st.size > MAX_FILE_BYTES) {
+        unread.push(rel);
+        return;
+      }
+      const text = fileText(readFileSync(full));
+      if (text === null) return;
       findings.push(...scanText(text, rel, source));
       if (source === "working-tree-untracked") scannedUntracked++;
-    } catch {
-      // Intentionally silent: unreadable/binary file — not a finding.
+    } catch (err) {
+      // A tracked file that was deleted, or a link to nothing, holds no key. Anything else was not scanned.
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") unread.push(rel);
     }
   };
   for (const rel of files ?? []) scanFile(rel, "working-tree");
@@ -208,8 +233,12 @@ export function builtinScan(
     for (const rel of staged) {
       if (ALLOWLIST_FILE.test(rel)) continue;
       const blob = `:./${rel}`;
-      if (Number(git(["cat-file", "-s", blob], cwd)) > MAX_FILE_BYTES) continue;
-      findings.push(...scanText(git(["cat-file", "blob", blob], cwd), rel, "working-tree"));
+      if (Number(git(["cat-file", "-s", blob], cwd)) > MAX_FILE_BYTES) {
+        unread.push(rel);
+        continue;
+      }
+      const text = fileText(gitBytes(["cat-file", "blob", blob], cwd));
+      if (text !== null) findings.push(...scanText(text, rel, "working-tree"));
     }
   }
 
@@ -219,6 +248,9 @@ export function builtinScan(
     try {
       // --all reaches only the newest stash, so each one is named. The [h] makes it a pattern: no stash is no error.
       const stashes = git(["rev-list", "-g", "--glob=refs/stas[h]"], cwd).split("\n").filter(Boolean);
+      // A key can be in a commit message too.
+      const messages = git(["log", "--format=%B", "--all", "--no-color", ...stashes], cwd);
+      findings.push(...scanText(messages, "<git-commit-messages>", "history"));
       // git log -p alone prints nothing for a merge or a stash, so --cc adds the lines they brought in themselves.
       // They go first: gitleaks never reads them, so they must count even when the rest is over the buffer.
       for (const part of ["--merges", "--no-merges"]) {
@@ -256,5 +288,6 @@ export function builtinScan(
     scanned_working_tree: files !== null && untracked !== null,
     scanned_history: scannedHistory,
     scanned_untracked_count: scannedUntracked,
+    unread: [...new Set(unread)],
   };
 }

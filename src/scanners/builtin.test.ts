@@ -1,9 +1,14 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+// The built-in scanner alone, whether or not gitleaks is installed here.
+vi.mock("./gitleaks.js", () => ({ gitleaksScan: () => ({ available: false, findings: [] }) }));
+
 import { builtinScan } from "./builtin.js";
+import { scanRepo } from "./index.js";
 
 // A git hook exports GIT_DIR and friends. Left set, the throwaway repositories below would be the caller's real one.
 for (const name of Object.keys(process.env)) if (name.startsWith("GIT_")) delete process.env[name];
@@ -55,6 +60,36 @@ describe("builtinScan (GT-3: no-FN AND no-FP)", () => {
   it("does NOT flag a clean repo (no false-positive storm, S-12)", () => {
     const r = builtinScan(cleanDir, { history: true });
     expect(r.findings.length).toBe(0);
+  });
+});
+
+describe("a scan that did not read a file does not call the repository clean", () => {
+  let dir = "";
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it.skipIf(process.getuid?.() === 0)("names a file without read permission and exits 2", () => {
+    dir = gitRepo({ "a.txt": "one\n", "locked.txt": "two\n", "gone.txt": "three\n" });
+    chmodSync(join(dir, "locked.txt"), 0);
+    rmSync(join(dir, "gone.txt")); // deleted on disk: nothing to read, so nothing to report
+    const report = scanRepo({ path: dir });
+    expect(report.exitCode).toBe(2);
+    expect(report.notes.join(" ")).toContain("NOT an all-clear): locked.txt");
+    expect(report.notes.join(" ")).not.toContain("gone.txt");
+  });
+
+  it("names a file over the size limit, in the folder and in the index", () => {
+    dir = gitRepo({ "a.txt": "one\n" });
+    truncateSync(join(dir, "a.txt"), 50_000_001);
+    expect(builtinScan(dir).unread).toEqual(["a.txt"]);
+  });
+
+  it("does not quote a very long line, and stays quick on one with many keys", () => {
+    const keys = Array.from({ length: 300 }, (_, i) => ["sk", "ant", `Zq9${i}`.repeat(6)].join("-"));
+    dir = gitRepo({ "dump.json": keys.map((key) => `"${key}","${"plain text ".repeat(900)}"`).join(",") });
+    const started = performance.now();
+    const { findings } = builtinScan(dir);
+    expect(performance.now() - started).toBeLessThan(5000);
+    expect(findings.map((f) => f.redacted_snippet)).toEqual(["[REDACTED:anthropic-api-key] in a very long line"]);
   });
 });
 

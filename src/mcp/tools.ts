@@ -18,7 +18,7 @@ import { scanRepo } from "../scanners/index.js";
 import { doctor } from "../lib/doctor.js";
 import { advise } from "../lib/false-green.js";
 import { remediationPlan, rotationPlan, recommendTool } from "../lib/doctrine.js";
-import { safeSecretName } from "../lib/guard.js";
+import { parseTtlMs, safeSecretName } from "../lib/guard.js";
 import { redactValue } from "../lib/redact.js";
 
 /** JSON Schema (draft-07 subset) for an MCP tool's input. */
@@ -84,7 +84,7 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
       "Return a short-TTL HANDLE for a secret — never the value (O-09). Returns { handle:'hush://store/<name>', expiresAt }. The handle is a label only: hush has no secret store yet, so nothing resolves it. Deliver the value to the process with a secret manager you run, such as OpenBao or Vault.",
     inputSchema: {
       type: "object",
-      properties: { secretName: STR, ttl: STR, wrap: BOOL },
+      properties: { secretName: STR, ttl: { ...STR, description: "30s, 5m or 1h (default 5m)" }, wrap: BOOL },
       required: ["secretName"],
     },
   },
@@ -100,15 +100,6 @@ export const TOOL_DESCRIPTORS: readonly ToolDescriptor[] = [
 export interface ToolCallResult {
   readonly content: unknown;
   readonly isError: boolean;
-}
-
-/** Parse a TTL like "5m"/"1h"/"30s" into ms (default 5m). Mirrors broker.ts. */
-function parseTtlMs(ttl: unknown): number {
-  if (typeof ttl !== "string") return 5 * 60_000;
-  const m = /^(\d+)\s*(s|m|h)$/.exec(ttl.trim());
-  if (!m) return 5 * 60_000;
-  const n = Number(m[1]);
-  return m[2] === "s" ? n * 1000 : m[2] === "h" ? n * 3_600_000 : n * 60_000;
 }
 
 function asString(v: unknown, field: string): string {
