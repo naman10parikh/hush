@@ -27,7 +27,7 @@
  *   - the /api/ask handler spawns the CLI with an ARG ARRAY (never a shell
  *     string) and caps input length — no shell injection.
  *   - request-body capped (DoS guard); only the documented routes answer.
- *   - /api/* answers only a loopback Host and never another site's page.
+ *   - it answers only a loopback Host, and /api/* never answers another site's page.
  *
  * Zero-dep on purpose (PLAN §10): the secret-shaped detector mirrors the prefixes
  * in src/lib/redact.ts inline (the same approach scripts/runs-view.mjs takes), so
@@ -120,7 +120,8 @@ function escapeHtml(s) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function inlineMd(text) {
@@ -129,14 +130,13 @@ function inlineMd(text) {
   const codes = [];
   s = s.replace(/`([^`]+)`/g, (_m, code) => `\uE000${codes.push(code) - 1}\uE000`);
   // [[wikilink]] → an in-app anchor the SPA intercepts (resolves to a brain file)
-  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, target, label) => {
+  // [text](url) markdown links — only http(s), opened in a new tab
+  // One pass for both: a link found inside a wikilink's own HTML would end its quotes early.
+  s = s.replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]|\[([^\]]+)\]\((https?:[^)]+)\)/g, (_m, target, label, linkText, url) => {
+    if (url) return `<a href="${url}" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
     const t = String(target).trim();
     const text = (label ?? t).trim();
     return `<a class="wikilink" data-wiki="${t}" href="#brain/${encodeURIComponent(t)}">${text}</a>`;
-  });
-  // [text](url) markdown links — only http(s), opened in a new tab
-  s = s.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, (_m, label, url) => {
-    return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   });
   // bold then italic
   // (bold may hold *italic*, or its closing stars would pair with the next bold's opening ones)
@@ -539,12 +539,15 @@ function readBody(req) {
 // router
 // ---------------------------------------------------------------------------
 
-/** The Host check stops DNS rebinding; Origin and Sec-Fetch-Site stop another site's page. */
-function isLocalRequest(req) {
-  const host = req.headers.host ?? "";
-  if (![HOST, "localhost"].includes(host.replace(/:\d+$/, ""))) return false;
+/** The Host check stops DNS rebinding: a site that points its own name at this machine. */
+function isLocalHost(req) {
+  return [HOST, "localhost", "[::1]"].includes((req.headers.host ?? "").replace(/:\d+$/, ""));
+}
+
+/** Origin and Sec-Fetch-Site stop another site's page; a script sends neither. */
+function isOwnPage(req) {
   const origin = req.headers.origin;
-  if (origin !== undefined && origin !== `http://${host}`) return false;
+  if (origin !== undefined && origin !== `http://${req.headers.host}`) return false;
   const site = req.headers["sec-fetch-site"];
   return site === undefined || site === "same-origin" || site === "none";
 }
@@ -554,11 +557,14 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${HOST}:${PORT}`);
     const path = url.pathname;
 
-    // --- API routes ---
-    if (path.startsWith("/api/") && !isLocalRequest(req)) {
+    // A link on another site may open the page itself, nothing more.
+    const opensPage = (req.method === "GET" || req.method === "HEAD") && !path.startsWith("/api/");
+    if (!isLocalHost(req) || !(opensPage || isOwnPage(req))) {
       sendJson(res, 403, { error: "forbidden: open the cockpit on 127.0.0.1 or localhost" });
       return;
     }
+
+    // --- API routes ---
     if (path === "/api/health") {
       sendJson(res, 200, { ok: true, service: "hush-cockpit", repo: REPO_ROOT });
       return;
