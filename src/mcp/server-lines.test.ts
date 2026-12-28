@@ -25,6 +25,11 @@ it("answers a line that is JSON but no request, and goes on", async () => {
   expect(await send('{"id":2,"method":"tools/list"}')).toContain("hush_broker");
 });
 
+it("answers a request whose text holds a line separator, as it is", async () => {
+  const method = ["one", "two"].join(String.fromCharCode(0x2028, 0x2029));
+  expect(await send(JSON.stringify({ id: 4, method }))).toContain('"id":4');
+});
+
 it("masks a key in the name of an unknown resource or method", async () => {
   // Fake, built from parts so no key-shaped literal sits in the source.
   const key = ["sk", "ant", "Zq9".repeat(8)].join("-");
