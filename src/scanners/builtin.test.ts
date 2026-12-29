@@ -83,6 +83,15 @@ describe("a scan that did not read a file does not call the repository clean", (
     expect(builtinScan(dir).unread).toEqual(["a.txt"]);
   });
 
+  it("reads a long log that holds a zero byte, and names a large binary file it did not read", () => {
+    const key = ["sk", "ant", "Zq9".repeat(8)].join("-");
+    const long = "an ordinary line of a log\n".repeat(50_000);
+    dir = gitRepo({ "app.log": `cut\0\n${long}${key}\n`, "app.db": `SQLite format 3\0\x10\0\x01${long}${key}\n` });
+    const report = scanRepo({ path: dir });
+    expect(report.findings.map((f) => f.file)).toEqual(["app.log"]);
+    expect(report.notes.join(" ")).toContain("app.db");
+  });
+
   it("does not quote a very long line, and stays quick on one with many keys", () => {
     const keys = Array.from({ length: 300 }, (_, i) => ["sk", "ant", `Zq9${i}`.repeat(6)].join("-"));
     dir = gitRepo({ "dump.json": keys.map((key) => `"${key}","${"plain text ".repeat(900)}"`).join(",") });
@@ -126,6 +135,16 @@ describe("builtinScan --history reads every commit (S-02)", () => {
     expect(rules()).toEqual(["history anthropic-api-key"]);
     writeFileSync(join(dir, "a.txt"), "two\n");
     git("stash");
+    expect(rules()).toEqual(["history anthropic-api-key"]);
+  });
+
+  it("finds a key in a UTF-16 file that a later commit removed, though git calls that file binary", () => {
+    dir = gitRepo({ "a.txt": "one\n" });
+    writeFileSync(join(dir, "key.txt"), Buffer.from(`\u{feff}${KEY}`, "utf16le"));
+    git("add", ".");
+    git("commit", "-qm", "added");
+    git("rm", "-q", "key.txt");
+    git("commit", "-qm", "removed");
     expect(rules()).toEqual(["history anthropic-api-key"]);
   });
 
