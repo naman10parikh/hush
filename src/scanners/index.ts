@@ -74,6 +74,13 @@ export function scanRepo(req: ScanRequest): ScanReport {
     );
   }
 
+  // Not a failure, or every repository with a large image would exit 2. But the answer says what it did not look into.
+  if (builtin.skipped.length > 0) {
+    notes.push(
+      `not read, because they are binary and over 1 MB: ${builtin.skipped.slice(0, 5).join(", ")}${builtin.skipped.length > 5 ? `, and ${builtin.skipped.length - 5} more` : ""}`,
+    );
+  }
+
   // 2) gitleaks (preferred) — protect for staged, detect otherwise.
   const gl = gitleaksScan(req.path, req.staged ? "protect" : "detect");
   findings.push(...gl.findings);
