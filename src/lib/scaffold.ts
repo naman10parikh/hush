@@ -66,6 +66,7 @@ jobs:
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }} # the action refuses to scan a pull request without it
           GITLEAKS_VERSION: ${GITLEAKS_PINNED_VERSION}
+          GITLEAKS_LICENSE: \${{ secrets.GITLEAKS_LICENSE }} # needed only when an organisation owns the repository
       - name: trufflehog (pinned ${TRUFFLEHOG_PINNED_VERSION}, verified only)
         uses: trufflesecurity/trufflehog@v${TRUFFLEHOG_PINNED_VERSION}
         with:
@@ -201,7 +202,10 @@ export function scaffold(repo: string, flags: InitFlags): ScaffoldStep[] {
   if (all || flags.scanner) {
     steps.push(writeIfAbsent(repo, ".gitleaks.toml", GITLEAKS_BASELINE_TOML));
     steps.push(writeIfAbsent(repo, ".pre-commit-config.yaml", PRECOMMIT));
-    steps.push(writeIfAbsent(repo, ".github/workflows/secret-scan.yml", ciWorkflow()));
+    steps.push({
+      ...writeIfAbsent(repo, ".github/workflows/secret-scan.yml", ciWorkflow()),
+      note: "if an organisation owns the repository, store a key from gitleaks.io as the secret GITLEAKS_LICENSE, or the job stops before it scans",
+    });
   }
   if (all || flags.sops) {
     steps.push(...scaffoldSops(repo));
