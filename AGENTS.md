@@ -76,7 +76,7 @@ repository can exit `0` with nothing scanned by the built-in scanner. Run `hush 
 | `hush advise "<situation>" [--json]` | Verdict + correct doctrine for a remediation/rotation question; flags false-greens. | 3/4 |
 | `hush remediate <finding\|file> [--json]` | Ordered **rotate-first** plan (`consent_required_for_scrub:true`); never auto-rewrites history off an unverified line number. | 3 |
 | `hush rotate-plan <secret-ref> [--live-connections] [--json]` | ISSUE→DEPLOY→VERIFY→REVOKE plan; alternating-users for live connections; warns GCP is notify-only. | 4 |
-| `hush init [--scanner] [--sops] [--gitignore] [--env-example]` | Scaffold what hush ships: `.pre-commit-config.yaml` + `.gitleaks.toml` baseline + CI workflow + `.sops.yaml`+age break-glass + the `.gitignore`/`.env.example` fix. | 1/2/6 |
+| `hush init [--scanner] [--sops] [--gitignore] [--env-example]` | Scaffold what hush ships: `.pre-commit-config.yaml` + `.gitleaks.toml` baseline + CI workflow + `.sops.yaml`+age break-glass + a `.gitignore` and `.env.example` if missing (a file that exists is never changed). | 1/2/6 |
 | `hush env-example [path] [--write]` | **Generate** `.env.example` from the repo's real var schema (only vars the code reads, placeholders only). | 1 |
 | `hush broker <name> [--ttl] [--wrap] [--json]` | Return a **handle** `hush://store/<name>` + `expiresAt`. **Never a value.** The handle is a label: nothing is stored behind it and nothing resolves it yet. The run log records that `broker` ran, not which name. | 8 |
 | `hush inject -- <cmd>` | Run a child process with the environment it already has, and report the delivery order hush recommends (file mount first, **never** a committed `.env`). It adds no secret: hush has no store yet. | 9 |
