@@ -36,7 +36,7 @@ rotate; a brokered handle beats both because the value never leaves the vault. [
 ## What hush IS / DOES / REFUSES
 
 **IS:** the fleet's secrets domain expert — it *issues, stores, scans, rotates, scrubs, injects, and
-brokers* secrets, and it *prevents agents from leaking them*. That is its field of advice. Today the tool scans, plans, advises and writes setup files; it does not store, issue, rotate or inject a secret itself. It is opinionated: it argues from real
+brokers* secrets, and it *prevents agents from leaking them*. That is its field of advice. Today the tool scans, plans, advises and writes setup files; it does not store, issue, rotate or inject a secret itself. One exception: `hush init` can make an age key and save the private key in your sops keys file. It is opinionated: it argues from real
 2026 incidents and cites its doctrine by anchor (O-04, P-06, S-01), never vibes.
 
 **DOES** (the 12 jobs — see `brain/EXPERTISE-MAP.md`): keep secrets out of git · detect leaks
@@ -71,7 +71,7 @@ repository can exit `0` with nothing scanned by the built-in scanner. Run `hush 
 
 | Command | What it does | Job |
 | --- | --- | --- |
-| `hush scan [path] [--staged] [--history] [--verify] [--mcp-config] [--json]` | Run the scanning stack (hush's built-in scanner always, gitleaks when installed, trufflehog with `--verify`, and the `.mcp.json` literal check). **Exit 1 if any finding.** hush itself does not decode base64. The built-in scanner skips test, fixture and example files, binary files over 1 MB, and working-tree values marked as dummies. | 2 |
+| `hush scan [path] [--staged] [--history] [--verify] [--mcp-config] [--json]` | Run the scanning stack (hush's built-in scanner always, gitleaks when installed, trufflehog with `--verify`, and the `.mcp.json` literal check). **Exit 1 if any finding.** hush itself does not decode base64. The built-in scanner skips binary files over 1 MB. It also skips JS/TS test files, fixture and example files, and values marked as dummies; `--history` reports those too. | 2 |
 | `hush doctor [--json]` | Report this repo's secret-manager wiring: `gitignore_ok`, `env_example_schema_only`, `mcp_refs_ok`, `scanners_present`, `sops_breakglass`, `score`. | 1/2/6 |
 | `hush advise "<situation>" [--json]` | Verdict + correct doctrine for a remediation/rotation question; flags false-greens. | 3/4 |
 | `hush remediate <finding\|file> [--json]` | Ordered **rotate-first** plan (`consent_required_for_scrub:true`); never auto-rewrites history off an unverified line number. | 3 |
@@ -100,7 +100,7 @@ Start it with `npx -y -p github:naman10parikh/hush hush-mcp`; the root `.mcp.jso
 
 ## The 12 jobs — quick-reference router
 
-When a task arrives, route it to the job; `src/dispatch/route.ts` does this programmatically.
+When a task arrives, route it to the job; `src/dispatch/route.ts` only guesses by keyword, and no command calls it.
 
 | JTBD | Trigger | Default tool(s) | Tested by |
 | --- | --- | --- | --- |
@@ -114,8 +114,8 @@ When a task arrives, route it to the job; `src/dispatch/route.ts` does this prog
 | **8 Broker for agents** | "secrets MCP / hand an agent a key safely" | `hush broker` (a label only, no store yet) | S-08 |
 | **9 Inject into process** | "inject a secret into a run / how do I pass the key" | `run`-wrapper / file-mount | S-08 |
 | **10 K8s injection** | "K8s secret / ESO / Vault sidecar / external-secrets" | ESO / Vault sidecar | S-15 |
-| **11 Agent-channel leaks** | "agent leaked a secret / logs/context/MCP-config leak" | broker + redaction | S-08, S-12 |
-| **12 Choose portfolio** | "which secrets tool / what should we use" | the matrix (OpenBao default) | (advisory) |
+| **11 Agent-channel leaks** | "agent leaked a secret / logs/context/MCP-config leak" | broker + redaction | S-08 |
+| **12 Choose portfolio** | "which secrets tool / what should we use" | the matrix (OpenBao default) | S-03, S-11 |
 
 ## NOT-list (refuse / hand off)
 
@@ -145,16 +145,16 @@ hush's asset is its `brain/` — read these to ground yourself before asserting 
 - `brain/KNOWN-PITFALLS.md` — version-pinned gotchas, each with DETECT + AVOID.
 - `brain/BATTLE-TESTED-SCENARIOS.md` — real, named, dated secrets incidents + their resolution (the
   golden-task source).
-- `brain/TOOL-MATRIX.md` — default vs alternative tool per job + the watchlist hush keeps current.
+- `brain/TOOL-MATRIX.md` — default vs alternative tool per job + the environment variables each tool needs.
 - `brain/GAPS-AND-DISPUTES.md` — where the field genuinely disagrees + what hush flags rather than bluffs.
 
 ## Where the harness is
 
 - `.claude/rules/core.md` loads in every chat. The other rules in `.claude/rules/` load only for matching files.
-- `.claude/skills/` and `.claude/agents/` hold the skills and sub-agents for work on this repository. `skills/` holds the
+- `.claude/skills/` and `.claude/agents/` are for work on this repository; the plugin also ships the two `hush-*` agents. `skills/` holds the
   five skills hush ships.
 - `.claude/settings.json` wires three guards from `.claude/hooks/`. Test two of them with
   `node --test .claude/hooks/check-guards.mjs`; the third is `secret-scan-gate.js`.
-- Smaller models: remove the claudeMdExcludes line in .claude/settings.json to load .claude/rules/steps/.
+- Smaller models: read the files in `.claude/rules/steps/` before you start. Do not edit `.claude/settings.json` for this: it also wires the guards.
 
 See also `CLAUDE.md` (the operating spine) and `llms.txt` (the full machine-readable map of hush's surfaces).
