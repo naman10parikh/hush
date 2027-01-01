@@ -14,7 +14,7 @@ all of them pass. The evals and the acceptance test load the compiled `dist/`, s
 ## The one rule (HARD — never break it)
 
 **hush returns HANDLES and VERDICTS, never raw secret VALUES.** Every CLI command and every MCP tool
-returns a handle (`hush://store/<name>`), a verdict (`false-green` / `ok`), or a redacted finding —
+returns a handle (`hush://store/<name>`), a verdict (`false-green`, `rotate-first`, `correct` or `needs-context`), or a redacted finding —
 **never** a `value` field, never a secret-shaped string (`sk-ant-…`, `AKIA…`, `ghp_…`). If you ever
 need the *value* to reach a process, a secret manager you run, such as OpenBao or Vault, must put it there. hush
 has no secret store yet: `hush inject -- <cmd>` runs the command with the environment it already has and does not redact its
