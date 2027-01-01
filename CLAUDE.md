@@ -71,7 +71,7 @@ push to `main` reaches users. Run every check in AGENTS.md before you push.
   random-looking token of 20 or more characters. A long file path can trip it, so use short relative paths.
   It blocks fake keys too, even with a DUMMY marker. In a test, build the fake key from parts, such as
   `["sk", "ant", "DUMMY0000"].join("-")`.
-- That hook and `src/lib/redact.ts` each hold a copy of `SECRET_PATTERNS`. Change both together.
+- That hook, `src/lib/redact.ts`, `cockpit/server.mjs` and `scripts/runs-view.mjs` each hold a list of key formats. Change all four together.
 - Tool version pins are repeated across `src/`, `workflows/`, `brain/`, `memory/` and `skills/`. On a bump, search the
   repository for the old version.
 
